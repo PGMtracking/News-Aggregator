@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildZeroAiSignalMatrix } from "./asymmetry.ts";
-import { dedupeAndFilterDispatches, normalizeTitle, parseFeedXml } from "./feeds.ts";
+import {
+  dedupeAndFilterDispatches,
+  dedupeTranslatedDispatches,
+  normalizeTitle,
+  parseFeedXml,
+} from "./feeds.ts";
 import { inferCorridorFromText, normalizeCrossLingualText } from "./history.ts";
 import {
   buildLiveReadings,
@@ -93,6 +98,82 @@ test("dedupeAndFilterDispatches drops duplicates and stale items", () => {
     ["4", "1"]
   );
   assert.equal(normalizeTitle("Oil prices rise!"), "oil prices rise");
+});
+
+test("dedupeTranslatedDispatches collapses the same English title across bureaus", () => {
+  const base = {
+    sourceId: "s",
+    sourceName: "Source",
+    languageLabel: "Japanese",
+    region: "Japan",
+    sector: "News" as const,
+    summary: "",
+    summaryEn: "",
+    translated: true,
+  };
+  const items: WireDispatch[] = [
+    {
+      ...base,
+      id: "ja-1",
+      language: "JA",
+      title: "日本銀行は利上げを検討",
+      titleEn: "Bank of Japan considers rate hike",
+      link: "https://ja.example/1",
+      publishedAt: "2026-12-18T10:00:00Z",
+    },
+    {
+      ...base,
+      id: "ru-1",
+      language: "RU",
+      title: "Банк Японии рассматривает повышение ставки",
+      titleEn: "Bank of Japan considers rate hike!",
+      link: "https://ru.example/1",
+      publishedAt: "2026-12-18T09:00:00Z",
+    },
+    {
+      ...base,
+      id: "de-1",
+      language: "DE",
+      title: "EZB senkt Zinsen",
+      titleEn: "ECB cuts rates",
+      link: "https://de.example/1",
+      publishedAt: "2026-12-18T08:00:00Z",
+    },
+  ];
+  const kept = dedupeTranslatedDispatches(items);
+  assert.deepEqual(
+    kept.map((k) => k.id),
+    ["ja-1", "de-1"]
+  );
+});
+
+test("asymmetry caps per-source items and applies source weights", () => {
+  const dispatches: WireDispatch[] = Array.from({ length: 10 }, (_, i) => ({
+    id: `g-${i}`,
+    sourceId: "gcaptain-maritime",
+    sourceName: "gCaptain Maritime",
+    language: "EN" as const,
+    languageLabel: "English",
+    region: "Global",
+    sector: "Maritime" as const,
+    title: `Brent crude tanker shipping update ${i}`,
+    titleEn: `Brent crude tanker shipping update ${i}`,
+    summary: "",
+    summaryEn: "",
+    translated: false,
+    link: `https://example.com/${i}`,
+    publishedAt: "2026-12-18T10:00:00Z",
+  }));
+  const matrix = buildZeroAiSignalMatrix({
+    fetchedAt: "2026-12-18T10:00:00Z",
+    cached: false,
+    bureaus: [],
+    dispatches,
+  });
+  const oil = matrix.find((m) => m.narrative.includes("Crude Oil"));
+  assert.ok(oil, "expected crude oil cluster");
+  // 3-item cap x 0.8 sector weight = 2.4 weighted EN items.
+  assert.match(oil.framingDelta, /EN 2\.4/);
 });
 
 test("corridor inference and cross-lingual normalization", () => {

@@ -157,6 +157,25 @@ export function normalizeTitle(title: string): string {
     .trim();
 }
 
+/**
+ * Dedupe again after translation, so the same story from two language bureaus
+ * collapses to one item once its English title is known.
+ */
+export function dedupeTranslatedDispatches(dispatches: WireDispatch[]): WireDispatch[] {
+  const sorted = [...dispatches].sort(
+    (a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt)
+  );
+  const seen = new Set<string>();
+  const kept: WireDispatch[] = [];
+  for (const d of sorted) {
+    const norm = normalizeTitle(d.titleEn?.trim() || d.title);
+    if (norm && seen.has(norm)) continue;
+    if (norm) seen.add(norm);
+    kept.push(d);
+  }
+  return kept;
+}
+
 export function dedupeAndFilterDispatches(
   dispatches: WireDispatch[],
   maxAgeDays = DEFAULT_MAX_AGE_DAYS,
@@ -283,6 +302,12 @@ async function buildSnapshot(): Promise<WireSnapshot> {
   await translateDispatches(dispatches).catch((err) =>
     console.warn("Translation warning:", err instanceof Error ? err.message : err)
   );
+
+  // Collapse the same story across bureaus now that English titles are known.
+  const postDedupe = dedupeTranslatedDispatches(dispatches);
+  if (postDedupe.length !== dispatches.length) {
+    dispatches.splice(0, dispatches.length, ...postDedupe);
+  }
 
   // If some items missed translation (rate limit or timeout), retry shortly in the
   // background and update the cached snapshot objects in place.

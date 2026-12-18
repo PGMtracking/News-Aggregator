@@ -1,4 +1,5 @@
 import { normalizeCrossLingualText } from "./history.ts";
+import { getSourceWeight } from "./sources.ts";
 import type { CrossLingualCluster, LanguageCode, WireSnapshot } from "./types.ts";
 
 const ALL_LANG_CODES: LanguageCode[] = ["EN", "FR", "DE", "ES", "AR", "RU", "ZH", "JA"];
@@ -63,8 +64,12 @@ const NARRATIVE_CLUSTERS: Array<{
 export function buildZeroAiSignalMatrix(wires: WireSnapshot): CrossLingualCluster[] {
   const clusters: Array<CrossLingualCluster & { asymmetryScore: number }> = [];
 
+  const MAX_ITEMS_PER_SOURCE_PER_CLUSTER = 3;
+
   for (const spec of NARRATIVE_CLUSTERS) {
     const langCounts = new Map<LanguageCode, number>();
+    const langWeights = new Map<LanguageCode, number>();
+    const sourceItemsInCluster = new Map<string, number>();
     const nonEnSamples: string[] = [];
     const enSamples: string[] = [];
 
@@ -74,7 +79,16 @@ export function buildZeroAiSignalMatrix(wires: WireSnapshot): CrossLingualCluste
       const normalized = normalizeCrossLingualText(`${title} ${summary}`).toLowerCase();
       if (!spec.regex.test(normalized)) continue;
 
+      // Cap each source's contribution so one feed cannot flood a cluster.
+      const sourceHits = sourceItemsInCluster.get(d.sourceId) ?? 0;
+      if (sourceHits >= MAX_ITEMS_PER_SOURCE_PER_CLUSTER) continue;
+      sourceItemsInCluster.set(d.sourceId, sourceHits + 1);
+
       langCounts.set(d.language, (langCounts.get(d.language) ?? 0) + 1);
+      langWeights.set(
+        d.language,
+        (langWeights.get(d.language) ?? 0) + getSourceWeight(d.sourceId)
+      );
       if (d.language === "EN") {
         if (enSamples.length < 2) enSamples.push(`${d.sourceName}: ${title.slice(0, 80)}`);
       } else if (nonEnSamples.length < 2) {
@@ -86,10 +100,13 @@ export function buildZeroAiSignalMatrix(wires: WireSnapshot): CrossLingualCluste
     if (present.length === 0) continue;
 
     const absent = ALL_LANG_CODES.filter((c) => !present.includes(c));
-    const nonEnCount = present
-      .filter((c) => c !== "EN")
-      .reduce((acc, c) => acc + (langCounts.get(c) ?? 0), 0);
-    const enCount = langCounts.get("EN") ?? 0;
+    const nonEnCount = Number(
+      present
+        .filter((c) => c !== "EN")
+        .reduce((acc, c) => acc + (langWeights.get(c) ?? 0), 0)
+        .toFixed(1)
+    );
+    const enCount = Number((langWeights.get("EN") ?? 0).toFixed(1));
 
     // Higher asymmetry when non-EN bureaus lead while EN is silent/low, or selective bureau coverage (2..5 langs present)
     const spreadGap = Math.abs(present.length - absent.length);
@@ -105,12 +122,12 @@ export function buildZeroAiSignalMatrix(wires: WireSnapshot): CrossLingualCluste
 
     const framingDelta =
       enCount === 0 && nonEnCount > 0
-        ? `Present in ${present.join("/")} (${nonEnCount} non-EN items) while absent from EN bureaus — ${nonEnSamples[0] ?? spec.angleContext}.`
+        ? `Present in ${present.join("/")} (${nonEnCount} weighted non-EN items) while absent from EN bureaus — ${nonEnSamples[0] ?? spec.angleContext}.`
         : absent.length > 0
-        ? `${present.length}/8 bureaus active (${present.join(", ")}); silent in ${absent.join(", ")}. Lead: ${
-            nonEnSamples[0] ?? enSamples[0] ?? spec.angleContext
-          }`
-        : `Broad 8-bureau consensus (${enCount} EN vs ${nonEnCount} non-EN items) — monitor ${spec.angleContext}.`;
+        ? `${present.length}/8 bureaus active (${present.join(", ")}); silent in ${absent.join(", ")}. Weighted items: EN ${enCount}${
+            nonEnCount > 0 ? `, non-EN ${nonEnCount}` : ""
+          }. Lead: ${nonEnSamples[0] ?? enSamples[0] ?? spec.angleContext}`
+        : `Broad 8-bureau consensus (${enCount} EN vs ${nonEnCount} non-EN weighted items) — monitor ${spec.angleContext}.`;
 
     clusters.push({
       narrative: spec.name,

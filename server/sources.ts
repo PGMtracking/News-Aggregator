@@ -376,3 +376,40 @@ export const FOCUS_LENS_META: Record<
     searchHint: "grain export curbs, water stress, power rationing, and port infrastructure bottlenecks",
   },
 };
+
+/**
+ * Source reliability weights for the cross-lingual signal matrix (0..1).
+ * General international news bureaus keep 1.0. Sector feeds get 0.8 so one
+ * narrow feed (for example a shipping wire) cannot dominate a narrative count.
+ * Aggregators get 0.85. Unknown sources default to 1.0.
+ */
+export const SOURCE_WEIGHTS: Record<string, number> = {
+  "gcaptain-maritime": 0.8,
+  "eia-energy": 0.8,
+  "ecb-press": 0.8,
+  "bleeping-cyber": 0.8,
+  "sec-edgar-8k": 0.8,
+  "fed-press": 0.8,
+  "boj-en": 0.8,
+  "boj-ja": 0.8,
+  "freightwaves-sc": 0.8,
+  "supplychain-dive": 0.8,
+  "cnbc-biz": 0.85,
+  "marketwatch-top": 0.85,
+  "scmp-biz": 0.9,
+  "faz-wirtschaft": 0.9,
+  "lemonde-economie": 0.9,
+  "expansion-es": 0.9,
+  "kommersant-econ": 0.85,
+  "rbc-economics": 0.85,
+  "yahoo-jp": 0.85,
+  "yahoo-jp-biz": 0.85,
+  "yahoo-hk-fin": 0.85,
+  "aljazeera-eco": 0.85,
+  "skynews-ar-biz": 0.85,
+  "cna-zh": 0.95,
+};
+
+export function getSourceWeight(sourceId: string): number {
+  return SOURCE_WEIGHTS[sourceId] ?? 1.0;
+}
