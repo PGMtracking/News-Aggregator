@@ -847,7 +847,7 @@ const BRIEF_RESPONSE_SCHEMA = {
     forwardAngles: {
       type: "array",
       description:
-        "3 forward trajectories inferred from omissions and adjacent signals over 7-Day, 14-Day, and 30-Day horizons with concrete watch indicators.",
+        "3 forward trajectories inferred from omissions and adjacent signals over 7-Day, 14-Day, and 30-Day horizons with concrete watch indicators. Each watchIndicators entry must include a numeric comparison (for example 'USD/JPY < 160.00', 'US 30Y > 5.50%', 'SEC 8-K stress clauses > 350/7d', 'BDRY > 16.0', 'IODA dark ASNs > 3') whenever a live benchmark exists, so the prediction ledger can verify it.",
       items: {
         type: "object",
         properties: {
@@ -1003,7 +1003,7 @@ Non-English dispatches are translated to English for you; the original language 
 2. Adjacent Anomalies: mundane freight, SEC 8-K, energy inventory, central bank phrasing, or airspace/telecom wakes revealing where capital and supply chains are actually repositioning.
 3. Precedent Analogs -> New Angles (precedentAnalogs): take matched patterns from the pre-indexed historical corpus/archetypes, map their shared relative structural points onto today's delta, and infer a NEW forward socioeconomic/geopolitical angle.
 4. Dialect Gap Synthesis for Novel Phenomena (novelPhenomena): when an uncharted multi-domain anomaly lacks standard terminology, explain why traditional journalism/finance clichés fail, coin a sober operational term, define it clearly, and state its mechanics and watch indicators.
-5. Inferred Forward Angles (forwardAngles): falsifiable 7-Day, 14-Day, and 30-Day trajectories paired with concrete observable market/telemetry watch indicators.
+5. Inferred Forward Angles (forwardAngles): falsifiable 7-Day, 14-Day, and 30-Day trajectories paired with concrete observable market/telemetry watch indicators. Every watch indicator must be measurable: write a numeric threshold and operator when a live benchmark exists (for example 'USD/JPY < 160.00', 'US 30Y > 5.50%', 'SEC 8-K stress clauses > 350/7d', 'BDRY > 16.0', 'IODA dark ASNs > 3'). Avoid vague indicators without numbers when a live feed is available.
 
 Strict analytical standards:
 - Ground every claim in the provided live wires, macro benchmarks, wake telemetry, pre-indexed precedent matches, novelty alerts, and grounded memo.
