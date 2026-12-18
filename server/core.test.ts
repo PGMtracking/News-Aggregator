@@ -1,0 +1,138 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { buildZeroAiSignalMatrix } from "./asymmetry.ts";
+import { dedupeAndFilterDispatches, normalizeTitle, parseFeedXml } from "./feeds.ts";
+import { inferCorridorFromText, normalizeCrossLingualText } from "./history.ts";
+import type { WireDispatch, WireSnapshot, WireSourceConfig } from "./types.ts";
+
+const source: WireSourceConfig = {
+  id: "test-feed",
+  name: "Test Feed",
+  language: "JA",
+  languageLabel: "Japanese",
+  region: "Japan",
+  sector: "News",
+  url: "https://example.com/rss",
+};
+
+test("parseFeedXml parses RSS items and rejects unsafe links", () => {
+  const xml = `<?xml version="1.0"?>
+  <rss><channel>
+    <item>
+      <title>日本銀行は利上げを検討</title>
+      <description><![CDATA[<p>日銀は政策金利の引き上げを議論している。</p>]]></description>
+      <link>https://example.com/a</link>
+      <pubDate>Thu, 18 Dec 2026 08:00:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>Unsafe link item</title>
+      <link>javascript:alert(1)</link>
+      <pubDate>Thu, 18 Dec 2026 09:00:00 GMT</pubDate>
+    </item>
+  </channel></rss>`;
+
+  const items = parseFeedXml(xml, source);
+  assert.equal(items.length, 2);
+  assert.equal(items[0].title, "日本銀行は利上げを検討");
+  assert.equal(items[0].summary, "日銀は政策金利の引き上げを議論している。");
+  assert.equal(items[0].link, "https://example.com/a");
+  assert.equal(items[1].link, source.url);
+});
+
+test("parseFeedXml parses Atom entries", () => {
+  const xml = `<?xml version="1.0"?>
+  <feed xmlns="http://www.w3.org/2005/Atom">
+    <entry>
+      <title>Atom headline</title>
+      <link rel="alternate" href="https://example.com/atom-1" />
+      <updated>2026-12-18T07:30:00Z</updated>
+      <summary>Atom summary text</summary>
+    </entry>
+  </feed>`;
+
+  const items = parseFeedXml(xml, source);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].title, "Atom headline");
+  assert.equal(items[0].link, "https://example.com/atom-1");
+  assert.equal(items[0].summary, "Atom summary text");
+});
+
+test("dedupeAndFilterDispatches drops duplicates and stale items", () => {
+  const now = Date.parse("2026-12-18T12:00:00Z");
+  const base: Omit<WireDispatch, "id" | "title" | "link" | "publishedAt"> = {
+    sourceId: "s",
+    sourceName: "Source",
+    language: "EN",
+    languageLabel: "English",
+    region: "Global",
+    sector: "News",
+    summary: "",
+  };
+  const items: WireDispatch[] = [
+    { ...base, id: "1", title: "Oil prices rise!", link: "https://a.com/1", publishedAt: "2026-12-18T10:00:00Z" },
+    { ...base, id: "2", title: "Oil prices rise", link: "https://b.com/2", publishedAt: "2026-12-18T09:00:00Z" },
+    { ...base, id: "3", title: "Old story", link: "https://a.com/3", publishedAt: "2026-12-01T10:00:00Z" },
+    { ...base, id: "4", title: "Fresh story", link: "https://a.com/4", publishedAt: "2026-12-18T11:00:00Z" },
+  ];
+
+  const kept = dedupeAndFilterDispatches(items, 7, now);
+  assert.deepEqual(
+    kept.map((k) => k.id),
+    ["4", "1"]
+  );
+  assert.equal(normalizeTitle("Oil prices rise!"), "oil prices rise");
+});
+
+test("corridor inference and cross-lingual normalization", () => {
+  assert.equal(inferCorridorFromText("日本銀行は利上げを検討"), "Indo-Pacific / WestPac");
+  assert.equal(inferCorridorFromText("Red Sea tanker insurance spikes"), "MENA / Levant / Red Sea");
+  assert.match(normalizeCrossLingualText("日本銀行は利上げを検討"), /boj bank japan/);
+});
+
+test("asymmetry matrix uses English translations for non-English bureaus", () => {
+  const snapshot: WireSnapshot = {
+    fetchedAt: "2026-12-18T12:00:00Z",
+    cached: false,
+    bureaus: [],
+    dispatches: [
+      {
+        id: "ja-1",
+        sourceId: "s",
+        sourceName: "Nikkei",
+        language: "JA",
+        languageLabel: "Japanese",
+        region: "Japan",
+        sector: "News",
+        title: "日本銀行は利上げを検討",
+        titleEn: "Bank of Japan considers rate hike",
+        summary: "",
+        summaryEn: "",
+        translated: true,
+        link: "https://example.com/ja",
+        publishedAt: "2026-12-18T10:00:00Z",
+      },
+      {
+        id: "en-1",
+        sourceId: "s",
+        sourceName: "BBC",
+        language: "EN",
+        languageLabel: "English",
+        region: "UK",
+        sector: "News",
+        title: "Bank of Japan considers rate hike",
+        titleEn: "Bank of Japan considers rate hike",
+        summary: "",
+        summaryEn: "",
+        translated: false,
+        link: "https://example.com/en",
+        publishedAt: "2026-12-18T10:00:00Z",
+      },
+    ],
+  };
+
+  const matrix = buildZeroAiSignalMatrix(snapshot);
+  const rates = matrix.find((m) => m.narrative.includes("Central Bank Rates"));
+  assert.ok(rates, "expected central bank cluster");
+  assert.ok(rates.languagesPresent.includes("JA"));
+  assert.ok(rates.languagesPresent.includes("EN"));
+});
