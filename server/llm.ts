@@ -87,10 +87,10 @@ export function resolveProvider(): LlmProvider {
   return {
     name: "kilo-free",
     baseUrl: "https://ai-gateway.kilo.ai/api/v1",
-    model: customModel || "z-ai/glm-5.3:free",
+    model: customModel || "upstage/solar-mini-4-5-free",
     fallbackModels: [
+      "z-ai/glm-5.3:free",
       "nvidia/nemotron-3.5-lightning:free",
-      "z-ai/glm-latest:free",
       "kilo-auto/free",
     ],
     apiKey: process.env.KILO_API_KEY?.trim() || undefined,
@@ -383,9 +383,9 @@ function buildWireDigest(snapshot: WireSnapshot, activeLanguages?: LanguageCode[
   for (const d of snapshot.dispatches) {
     if (allowed && !allowed.has(d.language)) continue;
     const list = byLang.get(d.language) ?? [];
-    if (list.length < 14) {
+    if (list.length < 10) {
       const summary = displaySummary(d);
-      const cleanSummary = summary ? ` — ${summary.slice(0, 140)}` : "";
+      const cleanSummary = summary ? ` — ${summary.slice(0, 110)}` : "";
       const original =
         d.language !== "EN" && d.titleEn && d.titleEn !== d.title
           ? ` [original ${d.language}: ${d.title.slice(0, 100)}]`

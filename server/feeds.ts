@@ -284,6 +284,16 @@ async function buildSnapshot(): Promise<WireSnapshot> {
     console.warn("Translation warning:", err instanceof Error ? err.message : err)
   );
 
+  // If some items missed translation (rate limit or timeout), retry shortly in the
+  // background and update the cached snapshot objects in place.
+  if (dispatches.some((d) => d.language !== "EN" && !d.translated)) {
+    setTimeout(async () => {
+      const missing = dispatches.filter((d) => d.language !== "EN" && !d.translated);
+      if (missing.length === 0) return;
+      await translateDispatches(missing).catch(() => undefined);
+    }, 1500);
+  }
+
   return {
     fetchedAt: new Date().toISOString(),
     cached: false,

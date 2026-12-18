@@ -1119,24 +1119,28 @@ function sweepLedgerWithData(
 
 export function startBackgroundTrackerDaemon() {
   if (daemonTimer) return;
-  setTimeout(async () => {
-    try {
-      if (getCorpusStats().totalEvents < 200) {
-        await runHistoricalCorpusIndex(180);
-      }
-    } catch (err) {
-      console.warn("Initial 180d corpus indexing warning:", err instanceof Error ? err.message : err);
-    }
-
+  setTimeout(() => {
+    // Warm wires (and their English translations) immediately so the first page load is fast.
     runTrackerPoll(false).catch((err) =>
       console.warn("Initial tracker poll warning:", err instanceof Error ? err.message : err)
     );
+
     if (!state.historicalBackfill) {
       runHistoricalBackfill(10).catch((err) =>
         console.warn("Initial historical backfill warning:", err instanceof Error ? err.message : err)
       );
     }
-  }, 1200);
+
+    (async () => {
+      try {
+        if (getCorpusStats().totalEvents < 200) {
+          await runHistoricalCorpusIndex(180);
+        }
+      } catch (err) {
+        console.warn("Initial 180d corpus indexing warning:", err instanceof Error ? err.message : err);
+      }
+    })();
+  }, 100);
 
   daemonTimer = setInterval(() => {
     runTrackerPoll(true).catch((err) =>

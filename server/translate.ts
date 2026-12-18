@@ -6,9 +6,10 @@ import type { LanguageCode, WikiPreTremor, WireDispatch } from "./types.ts";
 const CACHE_PATH = dataPath("translation-cache.json");
 const MAX_CACHE_ENTRIES = 6000;
 const GOOGLE_CHUNK_MAX_ITEMS = 4;
-const GOOGLE_CHUNK_MAX_ENCODED_CHARS = 1300;
+const GOOGLE_CHUNK_MAX_ENCODED_CHARS = 1500;
 const GOOGLE_CONCURRENCY = 6;
 const MYMEMORY_MAX_CHARS = 450;
+const MYMEMORY_MAX_FALLBACK_ITEMS = 40;
 const LLM_BATCH_SIZE = 24;
 
 const LANG_TO_MYMEMORY: Record<LanguageCode, string> = {
@@ -153,7 +154,7 @@ async function translateWithMyMemory(text: string, lang: LanguageCode): Promise<
   if (email) params.set("de", email);
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12_000);
+  const timer = setTimeout(() => controller.abort(), 8_000);
   try {
     const res = await fetch(`https://api.mymemory.translated.net/get?${params.toString()}`, {
       signal: controller.signal,
@@ -273,10 +274,12 @@ export async function translateTexts(
     }
   }
 
-  // 2) MyMemory free API (per item, parallel)
+  // 2) MyMemory free API (per item, parallel). Cap the fallback work so a bad
+  // Google batch cannot stall the wire snapshot for minutes.
   if (remainingAfterGoogle.length > 0) {
+    const fallbackBatch = remainingAfterGoogle.slice(0, MYMEMORY_MAX_FALLBACK_ITEMS);
     const fallback = await runPool(
-      remainingAfterGoogle.map((m) => async () => {
+      fallbackBatch.map((m) => async () => {
         const t = await translateWithMyMemory(m.text, m.lang);
         return { m, t };
       }),
@@ -290,8 +293,8 @@ export async function translateTexts(
     }
   }
 
-  // 3) LLM batch translation for anything still missing
-  const stillMissing = misses.filter((m) => !result.has(m.id));
+  // 3) LLM batch translation for a small remainder only (keeps latency bounded)
+  const stillMissing = misses.filter((m) => !result.has(m.id)).slice(0, 16);
   if (stillMissing.length > 0) {
     const llmResults = await translateWithLlm(stillMissing);
     for (const m of stillMissing) {
