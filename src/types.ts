@@ -494,6 +494,17 @@ export interface NegativeSpaceSnapshot {
   tracker?: TrackerStateSummary;
 }
 
+export interface LedgerIndicatorCheck {
+  indicator: string;
+  symbol?: string;
+  operator?: ">" | ">=" | "<" | "<=";
+  threshold?: number;
+  liveValue?: number;
+  liveLabel?: string;
+  met: boolean | null;
+  note: string;
+}
+
 export interface PredictionLedgerEntry {
   id: string;
   createdAt: string;
@@ -508,6 +519,12 @@ export interface PredictionLedgerEntry {
   matchedSignals: string[];
   autoScoreSummary?: string;
   lastCheckedAt?: string;
+  indicatorChecks?: LedgerIndicatorCheck[];
+  thresholdMetCount?: number;
+  thresholdTotal?: number;
+  ageDays?: number;
+  horizonDays?: number;
+  expired?: boolean;
 }
 
 export interface OmissionSignal {

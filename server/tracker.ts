@@ -10,6 +10,7 @@ import {
 } from "./precedents.ts";
 import { inferCorridorFromText } from "./history.ts";
 import { getNegativeSpaceSnapshot } from "./signals.ts";
+import { evaluateWatchIndicators } from "./ledger.ts";
 import type {
   AircraftMissionClass,
   BlipOffEvent,
@@ -705,6 +706,9 @@ export async function runTrackerPoll(forceFetch = true): Promise<TrackerStateSum
     state.precedentMatches = evaluated.precedentMatches;
     state.noveltyAlerts = evaluated.noveltyAlerts;
 
+    // Verify active predictions against live thresholds and translated wires on every poll.
+    sweepLedgerWithData(wires, signals);
+
     savePersistedState();
     return getTrackerSummary();
   } finally {
@@ -920,11 +924,19 @@ export async function sweepLedgerAgainstLiveWorld(): Promise<PredictionLedgerEnt
     getMultilingualWireSnapshot(false),
     getNegativeSpaceSnapshot(false),
   ]);
+  const ledger = sweepLedgerWithData(wires, signals);
+  savePersistedState();
+  return ledger;
+}
 
+function sweepLedgerWithData(
+  wires: WireSnapshot,
+  signals: NegativeSpaceSnapshot
+): PredictionLedgerEntry[] {
   const corpus: Array<{ label: string; text: string }> = [
     ...wires.dispatches.map((d) => ({
-      label: `[${d.language} / ${d.sourceName}] ${d.title}`,
-      text: `${d.title} ${d.summary}`.toLowerCase(),
+      label: `[${d.language} / ${d.sourceName}] ${d.titleEn?.trim() || d.title}`,
+      text: `${d.titleEn?.trim() || d.title} ${d.summaryEn?.trim() || d.summary}`.toLowerCase(),
     })),
     ...signals.geophysicalWakes.map((g) => ({
       label: `[${g.domain}] ${g.title}`,
@@ -969,6 +981,11 @@ export async function sweepLedgerAgainstLiveWorld(): Promise<PredictionLedgerEnt
   ];
 
   for (const entry of state.predictionLedger) {
+    const indicatorChecks = evaluateWatchIndicators(entry.watchIndicators, signals);
+    const measurable = indicatorChecks.filter((c) => c.met !== null);
+    const thresholdTotal = measurable.length;
+    const thresholdMetCount = measurable.filter((c) => c.met === true).length;
+
     const matches: string[] = [];
     for (const indicator of entry.watchIndicators) {
       const tokens = indicator
@@ -1022,25 +1039,45 @@ export async function sweepLedgerAgainstLiveWorld(): Promise<PredictionLedgerEnt
       Math.round((nowMs - (Date.parse(entry.createdAt) || nowMs)) / 86400000)
     );
 
-    if (matchedReadings.length > 0) {
-      entry.autoScoreSummary = `Closed-loop check (${ageDays}d/${horizonDays}d window): ${matchedReadings
-        .slice(0, 3)
-        .join(" · ")}`;
-    } else {
-      entry.autoScoreSummary = `Text/telemetry sweep (${ageDays}d/${horizonDays}d window): ${matches.length} live wire/wake matches`;
-    }
+    const expired = ageDays > horizonDays;
+    entry.indicatorChecks = indicatorChecks;
+    entry.thresholdMetCount = thresholdMetCount;
+    entry.thresholdTotal = thresholdTotal;
+    entry.ageDays = ageDays;
+    entry.horizonDays = horizonDays;
+    entry.expired = expired;
+
+    const metLabels = indicatorChecks
+      .filter((c) => c.met === true)
+      .map((c) => `${c.symbol}: ${c.liveValue} ${c.operator} ${c.threshold}`);
+    const thresholdSummary =
+      thresholdTotal > 0
+        ? `Thresholds met ${thresholdMetCount}/${thresholdTotal}`
+        : "No measurable threshold";
+    const textSummary =
+      matchedReadings.length > 0
+        ? `macro: ${matchedReadings.slice(0, 3).join(" · ")}`
+        : `${matches.length} live wire/wake match${matches.length === 1 ? "" : "es"}`;
+    entry.autoScoreSummary = `${thresholdSummary} (${ageDays}d/${horizonDays}d${
+      expired ? ", expired" : ""
+    }) · ${textSummary}${metLabels.length > 0 ? ` · Hit: ${metLabels.slice(0, 3).join(" ; ")}` : ""}`;
 
     entry.matchedSignals = matches;
     entry.lastCheckedAt = nowIso;
 
-    if (entry.status === "Active" && (matches.length >= 2 || (matches.length >= 1 && stressedBenchmarkHits >= 1))) {
-      entry.status = "Corroborated";
-    } else if (entry.status === "Active" && ageDays > horizonDays && matches.length === 0 && stressedBenchmarkHits === 0) {
-      entry.status = "Invalidated";
+    if (entry.status === "Active") {
+      const thresholdCorroborated = thresholdMetCount >= 1;
+      const keywordCorroborated = matches.length >= 3 && stressedBenchmarkHits >= 1;
+      if (thresholdCorroborated || keywordCorroborated) {
+        entry.status = "Corroborated";
+      } else if (expired) {
+        if (thresholdTotal > 0 ? thresholdMetCount === 0 : matches.length < 3) {
+          entry.status = "Invalidated";
+        }
+      }
     }
   }
 
-  savePersistedState();
   return state.predictionLedger;
 }
 

@@ -3,7 +3,14 @@ import test from "node:test";
 import { buildZeroAiSignalMatrix } from "./asymmetry.ts";
 import { dedupeAndFilterDispatches, normalizeTitle, parseFeedXml } from "./feeds.ts";
 import { inferCorridorFromText, normalizeCrossLingualText } from "./history.ts";
-import type { WireDispatch, WireSnapshot, WireSourceConfig } from "./types.ts";
+import { buildLiveReadings, checkWatchIndicator, parseIndicatorThreshold } from "./ledger.ts";
+import type {
+  MacroMarketWake,
+  NegativeSpaceSnapshot,
+  WireDispatch,
+  WireSnapshot,
+  WireSourceConfig,
+} from "./types.ts";
 
 const source: WireSourceConfig = {
   id: "test-feed",
@@ -87,6 +94,88 @@ test("corridor inference and cross-lingual normalization", () => {
   assert.equal(inferCorridorFromText("日本銀行は利上げを検討"), "Indo-Pacific / WestPac");
   assert.equal(inferCorridorFromText("Red Sea tanker insurance spikes"), "MENA / Levant / Red Sea");
   assert.match(normalizeCrossLingualText("日本銀行は利上げを検討"), /boj bank japan/);
+});
+
+test("parseIndicatorThreshold extracts symbols, operators and thresholds", () => {
+  const jpy = parseIndicatorThreshold("USD/JPY < 160.00 (carry break confirmation)");
+  assert.deepEqual(jpy, { readingKey: "JPY=X", symbol: "JPY=X", operator: "<", threshold: 160 });
+
+  const y30 = parseIndicatorThreshold("US 30Y > 5.50%");
+  assert.deepEqual(y30, { readingKey: "^TYX", symbol: "^TYX", operator: ">", threshold: 5.5 });
+
+  const sec = parseIndicatorThreshold("SEC 8-K stress clauses > 350/7d");
+  assert.equal(sec?.readingKey, "SEC-8K");
+  assert.equal(sec?.threshold, 350);
+
+  const auction = parseIndicatorThreshold("UST 10Y auction bid-to-cover < 2.3x");
+  assert.equal(auction?.readingKey, "UST-AUC");
+
+  const dark = parseIndicatorThreshold("IODA: ≥3 new ASN 100% dark events");
+  assert.equal(dark?.readingKey, "IODA-DARK");
+  assert.equal(dark?.operator, ">=");
+
+  // Unmapped foreign yields and non-feed indicators must not be mis-mapped to US yields.
+  assert.equal(parseIndicatorThreshold("German 10Y Bund > 3.00%"), null);
+  assert.equal(parseIndicatorThreshold("HY CDX > 450bps"), null);
+});
+
+test("checkWatchIndicator compares live macro values against thresholds", () => {
+  const macro: MacroMarketWake[] = [
+    {
+      id: "macro-jpy",
+      symbol: "JPY=X",
+      label: "USD / JPY Carry Cross",
+      category: "FX & Carry",
+      value: 161.63,
+      unit: "JPY",
+      detail: "+0.4% 1d",
+      stressLevel: "High",
+      timestamp: "2026-12-18T14:00:00Z",
+    },
+    {
+      id: "macro-tyx",
+      symbol: "^TYX",
+      label: "US 30Y Treasury Yield",
+      category: "Sovereign Rates",
+      value: 5.38,
+      unit: "%",
+      detail: "+0.84σ",
+      stressLevel: "High",
+      timestamp: "2026-12-18T14:00:00Z",
+    },
+  ];
+  const signals = {
+    macroIndicators: macro,
+    internetBlackouts: [
+      { dropPercent: 100, ripeVerified: { visibilityStatus: "Zero / Dark" } },
+      { dropPercent: 95 },
+      { dropPercent: 20 },
+    ],
+    airspaceSummary: { totalLaddMasked: 60, totalMilitary: 40 },
+    gpsJammingWakes: [{}, {}, {}],
+    cyberExploitPulse: { recent10dKevCount: 38 },
+  } as unknown as NegativeSpaceSnapshot;
+
+  const readings = buildLiveReadings(signals);
+  assert.equal(readings.get("IODA-DARK")?.value, 2);
+  assert.equal(readings.get("LADD-SHARE")?.value, 60);
+  assert.equal(readings.get("GNSS-NACP0")?.value, 3);
+  assert.equal(readings.get("CISA-KEV-DAILY")?.value, 3.8);
+
+  const jpyBelow = checkWatchIndicator("USD/JPY < 160.00", readings);
+  assert.equal(jpyBelow.met, false);
+  assert.equal(jpyBelow.liveValue, 161.63);
+
+  const y30Above = checkWatchIndicator("US 30Y > 5.50%", readings);
+  assert.equal(y30Above.met, false);
+
+  const darkHit = checkWatchIndicator("IODA: >3 new ASN 100% dark events", readings);
+  assert.equal(darkHit.met, false);
+  const darkHit2 = checkWatchIndicator("IODA: >=2 new ASN 100% dark events", readings);
+  assert.equal(darkHit2.met, true);
+
+  const unmapped = checkWatchIndicator("Fed SRF usage > $50B/day", readings);
+  assert.equal(unmapped.met, null);
 });
 
 test("asymmetry matrix uses English translations for non-English bureaus", () => {

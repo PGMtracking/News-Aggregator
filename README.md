@@ -12,7 +12,7 @@ Horus Lens collects live multilingual wires and physical/digital "wake" telemetr
 - **Background tracker**: polls every 4 minutes, detects blip-offs, holding orbits, bureau silence spikes, convergent anomalies, and macro escalation chains. State is saved to `data/horus-state.json`.
 - **Historical corpus**: indexes Wikipedia current events for precedent matching and novelty alerts.
 - **LLM brief**: structured JSON brief with omissions, adjacent anomalies, forward angles, cross-lingual signal matrix, precedent analogs, and coined novel phenomena.
-- **Prediction ledger**: stores forward angles and auto-scores them against later live data.
+- **Prediction ledger**: stores forward angles and auto-scores them on every tracker poll. Numeric watch thresholds (for example USD/JPY < 160, US 30Y > 5.50%, SEC 8-K > 350/7d, IODA dark ASNs > 3) are parsed and checked against live readings. An entry becomes Corroborated when a threshold is hit (or 3+ translated wire matches with stressed macro benchmarks), and Invalidated when its horizon expires without a hit. The ledger shows per-indicator checks and hit rate by confidence.
 - **Dossier export**: Markdown + JSON export of the current picture.
 
 ## Free LLM providers (no paid tier required)

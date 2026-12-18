@@ -63,15 +63,31 @@ export function LedgerView({
   const [subView, setSubView] = useState<SubView>("precedents");
   const [corridorFilter, setCorridorFilter] = useState<string>("ALL");
 
-  const stats = useMemo(
-    () => ({
+  const stats = useMemo(() => {
+    const corroborated = ledger.filter((l) => l.status === "Corroborated").length;
+    const invalidated = ledger.filter((l) => l.status === "Invalidated").length;
+    const resolved = corroborated + invalidated;
+    const byConfidence = (["High", "Medium", "Low"] as const).map((confidence) => {
+      const rows = ledger.filter((l) => l.confidence === confidence);
+      const c = rows.filter((l) => l.status === "Corroborated").length;
+      const inv = rows.filter((l) => l.status === "Invalidated").length;
+      return {
+        confidence,
+        total: rows.length,
+        resolved: c + inv,
+        hitRate: c + inv > 0 ? Math.round((c / (c + inv)) * 100) : null,
+      };
+    });
+    return {
       total: ledger.length,
       active: ledger.filter((l) => l.status === "Active").length,
-      corroborated: ledger.filter((l) => l.status === "Corroborated").length,
-      invalidated: ledger.filter((l) => l.status === "Invalidated").length,
-    }),
-    [ledger]
-  );
+      corroborated,
+      invalidated,
+      resolved,
+      hitRate: resolved > 0 ? Math.round((corroborated / resolved) * 100) : null,
+      byConfidence,
+    };
+  }, [ledger]);
 
   const corridors = useMemo(() => {
     const set = new Set<string>();
@@ -108,7 +124,7 @@ export function LedgerView({
           <p className="text-xs text-slate-400 max-w-3xl leading-relaxed">
             Matches live wire and wake signatures against a pre-indexed multi-month historical
             corpus + strategic archetypes. Flags novel cross-domain combinations lacking historical
-            precedent so Gemini coins new operational vocabulary and saves it for future runs.
+            precedent so the LLM coins new operational vocabulary and saves it for future runs.
           </p>
         </div>
 
@@ -694,7 +710,7 @@ export function LedgerView({
       {/* SUBVIEW 4: PREDICTION LEDGER */}
       {subView === "ledger" && (
         <div className="space-y-6">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
             <div className="p-4 border border-[#1E2736] rounded-lg bg-[#11161F]">
               <div className="text-xs text-slate-400">Total Logged Angles</div>
               <div className="font-mono text-2xl font-semibold text-slate-100 mt-1">
@@ -719,12 +735,27 @@ export function LedgerView({
                 {stats.invalidated}
               </div>
             </div>
+            <div className="p-4 border border-[#1E2736] rounded-lg bg-[#11161F]">
+              <div className="text-xs text-slate-400">Resolved Hit Rate</div>
+              <div className="font-mono text-2xl font-semibold text-amber-300 mt-1">
+                {stats.hitRate === null ? "—" : `${stats.hitRate}%`}
+                <span className="text-xs text-slate-500 ml-1">({stats.resolved} resolved)</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-4 font-mono text-[11px] text-slate-400">
+            {stats.byConfidence.map((c) => (
+              <span key={c.confidence}>
+                {c.confidence}: {c.hitRate === null ? "—" : `${c.hitRate}%`} hit rate ({c.resolved}/
+                {c.total} resolved)
+              </span>
+            ))}
           </div>
 
           {ledger.length === 0 ? (
             <div className="p-8 border border-[#1E2736] rounded-lg bg-[#11161F] text-sm text-slate-400">
-              No inferred forward angles logged yet. Run an Anomaly Scan in the Intelligence Brief
-              tab to start tracking falsifiable trajectories over time.
+              No inferred forward angles logged             yet. Run an Anomaly Scan in the Intelligence Brief tab to start tracking falsifiable trajectories over time.
             </div>
           ) : (
             <div className="divide-y divide-[#1E2736] border border-[#1E2736] rounded-lg bg-[#11161F]">
@@ -735,6 +766,10 @@ export function LedgerView({
                       {item.horizon} · Confidence: {item.confidence} · Logged{" "}
                       {formatDate(item.createdAt)}
                       {item.lastCheckedAt ? ` · Checked ${formatDate(item.lastCheckedAt)}` : ""}
+                      {typeof item.thresholdTotal === "number" ?
+                        ` · Thresholds ${item.thresholdMetCount ?? 0}/${item.thresholdTotal}`
+                        : ""}
+                      {item.expired ? " · Expired" : ""}
                     </div>
                     <div className="flex items-center gap-2">
                       <span
@@ -777,14 +812,44 @@ export function LedgerView({
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-1">
                     <div className="space-y-1.5">
-                      <div className="text-xs font-semibold text-slate-300">Watch Indicators</div>
-                      <ul className="space-y-1">
-                        {item.watchIndicators.map((wi) => (
-                          <li key={wi} className="font-mono text-xs text-slate-400">
-                            - {wi}
-                          </li>
-                        ))}
-                      </ul>
+                      <div className="text-xs font-semibold text-slate-300">
+                        Watch Indicators &amp; Threshold Checks
+                      </div>
+                      {item.indicatorChecks && item.indicatorChecks.length > 0 ? (
+                        <ul className="space-y-1.5">
+                          {item.indicatorChecks.map((chk, idx) => (
+                            <li key={`${chk.indicator}-${idx}`} className="font-mono text-xs">
+                              <span
+                                className={
+                                  chk.met === true
+                                    ? "text-emerald-400"
+                                    : chk.met === false
+                                    ? "text-rose-400"
+                                    : "text-slate-500"
+                                }
+                              >
+                                {chk.met === true ? "✓" : chk.met === false ? "✗" : "—"}
+                              </span>{" "}
+                              <span className="text-slate-300">{chk.indicator}</span>
+                              {chk.met !== null && chk.liveValue !== undefined && (
+                                <span className="text-slate-500">
+                                  {" "}
+                                  — live {chk.liveValue} {chk.operator} {chk.threshold}
+                                </span>
+                              )}
+                              <div className="text-[10px] text-slate-500 pl-4">{chk.note}</div>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <ul className="space-y-1">
+                          {item.watchIndicators.map((wi) => (
+                            <li key={wi} className="font-mono text-xs text-slate-400">
+                              - {wi}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </div>
 
                     <div className="space-y-1.5">
