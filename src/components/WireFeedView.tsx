@@ -72,8 +72,12 @@ export function WireFeedView({ wireSnapshot, wiresLoading }: WireFeedViewProps) 
           <option value="Energy">Energy</option>
           <option value="Maritime">Maritime</option>
           <option value="Cyber">Cyber</option>
-          <option value="News">General News</option>
-        </select>
+                              <option value="News">General News</option>
+                    <option value="Health">Health &amp; Outbreaks</option>
+                    <option value="Agriculture">Agriculture &amp; Food</option>
+                    <option value="Sanctions">Sanctions &amp; Export Controls</option>
+                    <option value="Hazards">Hazards &amp; Disasters</option>
+                  </select>
         <select
           value={wireFilterLang}
           onChange={(e) => setWireFilterLang(e.target.value as LanguageCode | "ALL")}
@@ -125,7 +129,7 @@ export function WireFeedView({ wireSnapshot, wiresLoading }: WireFeedViewProps) 
           {wiresLoading ? (
             <tr>
               <td colSpan={5} className="py-8 px-4 text-center text-slate-500">
-                Fetching live RSS/Atom feeds across 37 bureaus...
+                                          Fetching live RSS/Atom feeds across all language and sector bureaus...
               </td>
             </tr>
           ) : filteredWires.length === 0 ? (

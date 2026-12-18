@@ -21,6 +21,15 @@ const LANG_TO_MYMEMORY: Record<LanguageCode, string> = {
   RU: "ru",
   ZH: "zh-CN",
   JA: "ja",
+  KO: "ko",
+  TR: "tr",
+  HI: "hi",
+  ID: "id",
+  PT: "pt",
+  IT: "it",
+  UK: "uk",
+  FA: "fa",
+  HE: "he",
 };
 
 const cache = new Map<string, string>(Object.entries(readJsonFile<Record<string, string>>(CACHE_PATH, {})));

@@ -1,4 +1,21 @@
-export type LanguageCode = "EN" | "FR" | "DE" | "ES" | "AR" | "RU" | "ZH" | "JA";
+export type LanguageCode =
+  | "EN"
+  | "FR"
+  | "DE"
+  | "ES"
+  | "AR"
+  | "RU"
+  | "ZH"
+  | "JA"
+  | "KO"
+  | "TR"
+  | "HI"
+  | "ID"
+  | "PT"
+  | "IT"
+  | "UK"
+  | "FA"
+  | "HE";
 
 export type WireSector =
   | "News"
@@ -8,7 +25,11 @@ export type WireSector =
   | "Cyber"
   | "Markets"
   | "SupplyChain"
-  | "Filings";
+  | "Filings"
+  | "Health"
+  | "Agriculture"
+  | "Sanctions"
+  | "Hazards";
 
 export type FocusLens =
   | "all"
@@ -96,7 +117,7 @@ export interface InternetBlackoutWake {
 
 export interface GeophysicalWake {
   id: string;
-  domain: "Seismic" | "Thermal / Natural" | "Airspace SIGMET" | "Space Weather";
+  domain: "Seismic" | "Thermal / Natural" | "Airspace SIGMET" | "Space Weather" | "Airport Status";
   title: string;
   detail: string;
   lat?: number;
@@ -352,7 +373,8 @@ export interface MacroMarketWake {
     | "FX & Carry"
     | "Volatility & Fiscal"
     | "Liquidity & Plumbing"
-    | "Corporate Filings";
+    | "Corporate Filings"
+    | "Credit & Labor";
   value: number;
   unit: string;
   changePercent?: number;
@@ -464,6 +486,16 @@ export interface MacroReturnCone {
   positiveRatePct: number;
 }
 
+export interface GlobalEventWake {
+  id: string;
+  title: string;
+  url: string;
+  domain: string;
+  country: string;
+  language: string;
+  seenAt: string;
+}
+
 export interface NegativeSpaceSnapshot {
   fetchedAt: string;
   cached: boolean;
@@ -484,6 +516,7 @@ export interface NegativeSpaceSnapshot {
   internetBlackouts: InternetBlackoutWake[];
   geophysicalWakes: GeophysicalWake[];
   wikiPreTremors: WikiPreTremor[];
+  globalEvents?: GlobalEventWake[];
   macroIndicators: MacroMarketWake[];
   macroLeadLag?: MacroLeadLagCorrelation[];
   macroReturnCones?: MacroReturnCone[];
@@ -598,7 +631,7 @@ export const FOCUS_LENS_OPTIONS: Array<{
   {
     id: "all",
     label: "Global Full Spectrum",
-    description: "Compare all 8 language bureaus + maritime, energy, central-bank, and cyber wires.",
+    description: "Compare all 17 language bureaus + maritime, energy, central-bank, cyber, health, agriculture, sanctions, and hazard wires.",
   },
   {
     id: "geopolitics-logistics",
@@ -636,4 +669,13 @@ export const ALL_LANGUAGES: Array<{ code: LanguageCode; name: string }> = [
   { code: "RU", name: "Russian" },
   { code: "ZH", name: "Chinese" },
   { code: "JA", name: "Japanese" },
+  { code: "KO", name: "Korean" },
+  { code: "TR", name: "Turkish" },
+  { code: "HI", name: "Hindi" },
+  { code: "ID", name: "Indonesian" },
+  { code: "PT", name: "Portuguese" },
+  { code: "IT", name: "Italian" },
+  { code: "UK", name: "Ukrainian" },
+  { code: "FA", name: "Persian" },
+  { code: "HE", name: "Hebrew" },
 ];

@@ -2,7 +2,25 @@ import { normalizeCrossLingualText } from "./history.ts";
 import { getSourceWeight } from "./sources.ts";
 import type { CrossLingualCluster, LanguageCode, WireSnapshot } from "./types.ts";
 
-const ALL_LANG_CODES: LanguageCode[] = ["EN", "FR", "DE", "ES", "AR", "RU", "ZH", "JA"];
+const ALL_LANG_CODES: LanguageCode[] = [
+  "EN",
+  "FR",
+  "DE",
+  "ES",
+  "AR",
+  "RU",
+  "ZH",
+  "JA",
+  "KO",
+  "TR",
+  "HI",
+  "ID",
+  "PT",
+  "IT",
+  "UK",
+  "FA",
+  "HE",
+];
 
 const NARRATIVE_CLUSTERS: Array<{
   name: string;
@@ -111,7 +129,7 @@ export function buildZeroAiSignalMatrix(wires: WireSnapshot): CrossLingualCluste
     // Higher asymmetry when non-EN bureaus lead while EN is silent/low, or selective bureau coverage (2..5 langs present)
     const spreadGap = Math.abs(present.length - absent.length);
     const nonEnLeadBonus = enCount === 0 && nonEnCount > 0 ? 40 : nonEnCount > enCount * 1.5 ? 25 : 0;
-    const asymmetryScore = absent.length * 10 + nonEnLeadBonus - (spreadGap === 8 ? 15 : 0);
+    const asymmetryScore = absent.length * 10 + nonEnLeadBonus - (spreadGap === ALL_LANG_CODES.length ? 15 : 0);
 
     const asymmetryLevel: CrossLingualCluster["asymmetryLevel"] =
       (enCount === 0 && nonEnCount >= 2) || (present.length >= 2 && absent.length >= 4)
@@ -124,10 +142,10 @@ export function buildZeroAiSignalMatrix(wires: WireSnapshot): CrossLingualCluste
       enCount === 0 && nonEnCount > 0
         ? `Present in ${present.join("/")} (${nonEnCount} weighted non-EN items) while absent from EN bureaus — ${nonEnSamples[0] ?? spec.angleContext}.`
         : absent.length > 0
-        ? `${present.length}/8 bureaus active (${present.join(", ")}); silent in ${absent.join(", ")}. Weighted items: EN ${enCount}${
+        ? `${present.length}/${ALL_LANG_CODES.length} bureaus active (${present.join(", ")}); silent in ${absent.join(", ")}. Weighted items: EN ${enCount}${
             nonEnCount > 0 ? `, non-EN ${nonEnCount}` : ""
           }. Lead: ${nonEnSamples[0] ?? enSamples[0] ?? spec.angleContext}`
-        : `Broad 8-bureau consensus (${enCount} EN vs ${nonEnCount} non-EN weighted items) — monitor ${spec.angleContext}.`;
+        : `Broad ${ALL_LANG_CODES.length}-bureau consensus (${enCount} EN vs ${nonEnCount} non-EN weighted items) — monitor ${spec.angleContext}.`;
 
     clusters.push({
       narrative: spec.name,

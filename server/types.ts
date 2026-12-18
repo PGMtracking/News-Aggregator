@@ -1,4 +1,21 @@
-export type LanguageCode = "EN" | "FR" | "DE" | "ES" | "AR" | "RU" | "ZH" | "JA";
+export type LanguageCode =
+  | "EN"
+  | "FR"
+  | "DE"
+  | "ES"
+  | "AR"
+  | "RU"
+  | "ZH"
+  | "JA"
+  | "KO"
+  | "TR"
+  | "HI"
+  | "ID"
+  | "PT"
+  | "IT"
+  | "UK"
+  | "FA"
+  | "HE";
 
 export type WireSector =
   | "News"
@@ -8,7 +25,11 @@ export type WireSector =
   | "Cyber"
   | "Markets"
   | "SupplyChain"
-  | "Filings";
+  | "Filings"
+  | "Health"
+  | "Agriculture"
+  | "Sanctions"
+  | "Hazards";
 
 export type FocusLens =
   | "all"
@@ -26,6 +47,8 @@ export interface WireSourceConfig {
   region: string;
   sector: WireSector;
   url: string;
+  /** Feed format. Default is rss/atom XML. */
+  format?: "rss" | "federalregister";
 }
 
 export interface WireDispatch {
@@ -109,7 +132,7 @@ export interface InternetBlackoutWake {
 
 export interface GeophysicalWake {
   id: string;
-  domain: "Seismic" | "Thermal / Natural" | "Airspace SIGMET" | "Space Weather";
+  domain: "Seismic" | "Thermal / Natural" | "Airspace SIGMET" | "Space Weather" | "Airport Status";
   title: string;
   detail: string;
   lat?: number;
@@ -365,7 +388,8 @@ export interface MacroMarketWake {
     | "FX & Carry"
     | "Volatility & Fiscal"
     | "Liquidity & Plumbing"
-    | "Corporate Filings";
+    | "Corporate Filings"
+    | "Credit & Labor";
   value: number;
   unit: string;
   changePercent?: number;
@@ -477,6 +501,16 @@ export interface MacroReturnCone {
   positiveRatePct: number;
 }
 
+export interface GlobalEventWake {
+  id: string;
+  title: string;
+  url: string;
+  domain: string;
+  country: string;
+  language: string;
+  seenAt: string;
+}
+
 export interface NegativeSpaceSnapshot {
   fetchedAt: string;
   cached: boolean;
@@ -497,6 +531,7 @@ export interface NegativeSpaceSnapshot {
   internetBlackouts: InternetBlackoutWake[];
   geophysicalWakes: GeophysicalWake[];
   wikiPreTremors: WikiPreTremor[];
+  globalEvents?: GlobalEventWake[];
   macroIndicators: MacroMarketWake[];
   macroLeadLag?: MacroLeadLagCorrelation[];
   macroReturnCones?: MacroReturnCone[];

@@ -44,7 +44,7 @@ export function RoadmapView() {
     {
       label: "Distinction from OSIRIS / Horus",
       detail:
-        "OSIRIS and Horus focus on visual GEOINT (live flights, cameras, port scanners, maps). Horus Lens focuses on narrative asymmetry: comparing what reputable outlets in 8 languages report adjacently versus what global English wires omit.",
+        "OSIRIS and Horus focus on visual GEOINT (live flights, cameras, port scanners, maps). Horus Lens focuses on narrative asymmetry: comparing what reputable outlets in 17 languages report adjacently versus what global English wires omit.",
     },
     {
       label: "Multi-Turn & Repo Handoff",

@@ -1,9 +1,11 @@
+import { XMLParser } from "fast-xml-parser";
 import { translateWikiPreTremors } from "./translate.ts";
 import type {
   AircraftMissionClass,
   AircraftWakeTrack,
   CyberExploitPulse,
   GeophysicalWake,
+  GlobalEventWake,
   GpsJammingWake,
   InternetBlackoutWake,
   LanguageCode,
@@ -151,6 +153,233 @@ async function fetchJsonWithTimeout<T>(url: string): Promise<T> {
   }
 }
 
+async function fetchTextWithTimeout(url: string, timeoutMs = FETCH_TIMEOUT_MS): Promise<string> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; HorusLens/1.0)" },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.text();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchFredSeries(seriesId: string): Promise<SeriesPoint[]> {
+  const csv = await fetchTextWithTimeout(
+    `https://fred.stlouisfed.org/graph/fredgraph.csv?id=${encodeURIComponent(seriesId)}`,
+    9000
+  );
+  const points: SeriesPoint[] = [];
+  for (const line of csv.split(/\r?\n/).slice(1)) {
+    const [date, raw] = line.split(",");
+    const val = Number(raw);
+    if (!date || !Number.isFinite(val)) continue;
+    points.push({ date: date.trim(), close: val });
+  }
+  return points.slice(-40);
+}
+
+/**
+ * GDELT DOC 2.0 API: free, keyless event coverage across 65 languages.
+ * The public endpoint allows about one request every 5 seconds, so retry once.
+ */
+async function fetchUnrestFallbackEvents(): Promise<GlobalEventWake[]> {
+  const q = "protest OR riot OR clashes OR insurgency OR conflict when:1d";
+  const url = `https://news.google.com/rss/search?q=${encodeURIComponent(
+    q
+  )}&hl=en-US&gl=US&ceid=US:en`;
+  const xml = await fetchTextWithTimeout(url, 10000);
+  const parsed = signalsXmlParser.parse(xml) as {
+    rss?: { channel?: { item?: unknown } };
+  };
+  return recordList(parsed.rss?.channel?.item)
+    .slice(0, 12)
+    .flatMap((rec, idx) => {
+      const title = strField(rec, "title");
+      const link = strField(rec, "link");
+      if (!title || !link) return [];
+      const parsedDate = Date.parse(strField(rec, "pubDate"));
+      return [
+        {
+          id: `news-unrest-${idx}-${Buffer.from(link).toString("base64").slice(0, 8)}`,
+          title,
+          url: link,
+          domain: strField(rec, "source") || "Google News",
+          country: "Global",
+          language: "en",
+          seenAt: Number.isNaN(parsedDate)
+            ? new Date().toISOString()
+            : new Date(parsedDate).toISOString(),
+        },
+      ];
+    });
+}
+
+async function fetchGdeltEvents(): Promise<{
+  ok: boolean;
+  items: GlobalEventWake[];
+  fallback?: boolean;
+  error?: string;
+}> {
+  const query = "(theme:PROTEST OR theme:ARMEDCONFLICT OR theme:TERROR OR theme:REFUGEES)";
+  const url = `https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(
+    query
+  )}&mode=artlist&format=json&maxrecords=12&timespan=24h&sort=hybridrel`;
+  let lastErr = "GDELT unavailable";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(url, {
+        headers: { "User-Agent": "HorusLens/1.0 (osint-research)" },
+        signal: AbortSignal.timeout(12000),
+      });
+      const body = await res.text();
+      if (!res.ok || !body.trimStart().startsWith("{")) {
+        lastErr = `HTTP ${res.status}${res.status === 429 || /limit requests/i.test(body) ? " rate limit" : ""}`;
+        if (attempt === 0) await new Promise((r) => setTimeout(r, 6000));
+        continue;
+      }
+      const data = JSON.parse(body) as {
+        articles?: Array<{
+          title?: string;
+          url?: string;
+          seendate?: string;
+          domain?: string;
+          sourcecountry?: string;
+          language?: string;
+        }>;
+      };
+      const items: GlobalEventWake[] = (data.articles ?? []).flatMap((a, idx) => {
+        if (!a.title || !a.url) return [];
+        const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(a.seendate ?? "");
+        const seenAt = m
+          ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z`
+          : new Date().toISOString();
+        return [
+          {
+            id: `gdelt-${idx}-${Buffer.from(a.url).toString("base64").slice(0, 8)}`,
+            title: a.title.trim(),
+            url: a.url,
+            domain: a.domain ?? "GDELT",
+            country: a.sourcecountry ?? "Global",
+            language: a.language ?? "",
+            seenAt,
+          },
+        ];
+      });
+      if (data.articles) return { ok: true, items };
+      lastErr = "Empty GDELT response";
+    } catch (err) {
+      lastErr = err instanceof Error ? err.message : "Fetch failed";
+    }
+  }
+  // The public GDELT endpoint limits requests per IP. Fall back to a live Google News
+  // unrest query so the unrest/conflict domain stays covered on rate-limited networks.
+  try {
+    const fallbackItems = await fetchUnrestFallbackEvents();
+    if (fallbackItems.length > 0) {
+      return { ok: true, items: fallbackItems, fallback: true };
+    }
+  } catch {
+    // Keep the GDELT error below
+  }
+  return { ok: false, items: [], error: lastErr };
+}
+
+const signalsXmlParser = new XMLParser({
+  ignoreAttributes: false,
+  attributeNamePrefix: "@_",
+  trimValues: true,
+});
+
+function recordList(value: unknown): Array<Record<string, unknown>> {
+  if (value == null) return [];
+  const arr = Array.isArray(value) ? value : [value];
+  return arr.filter((v): v is Record<string, unknown> => Boolean(v) && typeof v === "object");
+}
+
+function strField(rec: Record<string, unknown> | undefined, key: string): string {
+  const v = rec?.[key];
+  return typeof v === "string" || typeof v === "number" ? String(v) : "";
+}
+
+async function fetchFaaAirportStatus(): Promise<{
+  ok: boolean;
+  wakes: GeophysicalWake[];
+  error?: string;
+}> {
+  try {
+    const xml = await fetchTextWithTimeout(
+      "https://nasstatus.faa.gov/api/airport-status-information",
+      9000
+    );
+    const parsed = signalsXmlParser.parse(xml) as { AIRPORT_STATUS_INFORMATION?: Record<string, unknown> };
+    const root = parsed.AIRPORT_STATUS_INFORMATION;
+    if (!root) return { ok: false, wakes: [], error: "No parseable entries" };
+    const updateRaw = strField(root, "Update_Time");
+    const parsedTime = Date.parse(updateRaw);
+    const ts = Number.isNaN(parsedTime) ? new Date().toISOString() : new Date(parsedTime).toISOString();
+    const wakes: GeophysicalWake[] = [];
+
+    for (const dType of recordList(root.Delay_type)) {
+      const typeName = strField(dType, "Name") || "Airport Delay";
+      for (const gd of recordList(
+        (dType.Ground_Delay_List as Record<string, unknown> | undefined)?.Ground_Delay
+      )) {
+        const arpt = strField(gd, "ARPT");
+        if (!arpt) continue;
+        wakes.push({
+          id: `faa-gd-${arpt}-${wakes.length}`,
+          domain: "Airport Status",
+          title: `${arpt} · Ground Delay Program (${typeName})`,
+          detail: `Reason: ${strField(gd, "Reason") || "n/a"} · Avg ${strField(gd, "Avg") || "n/a"}${gd.Max ? ` · Max ${strField(gd, "Max")}` : ""}`,
+          severity: "Moderate",
+          timestamp: ts,
+        });
+      }
+      for (const d of recordList(
+        (dType.Arrival_Departure_Delay_List as Record<string, unknown> | undefined)?.Delay
+      )) {
+        const arpt = strField(d, "ARPT");
+        if (!arpt) continue;
+        const ad = recordList(d.Arrival_Departure)[0];
+        wakes.push({
+          id: `faa-ad-${arpt}-${wakes.length}`,
+          domain: "Airport Status",
+          title: `${arpt} · ${typeName}`,
+          detail: `Reason: ${strField(d, "Reason") || "n/a"} · ${strField(ad, "Min") || "n/a"}${ad?.Max ? ` to ${strField(ad, "Max")}` : ""}${ad?.Trend ? ` · ${strField(ad, "Trend")}` : ""}`,
+          severity: "Info",
+          timestamp: ts,
+        });
+      }
+    }
+    for (const c of recordList(
+      (root.Airport_Closure_List as Record<string, unknown> | undefined)?.Airport_Closure
+    )) {
+      const arpt = strField(c, "ARPT");
+      if (!arpt) continue;
+      wakes.push({
+        id: `faa-closure-${arpt}-${wakes.length}`,
+        domain: "Airport Status",
+        title: `${arpt} · Airport Closure`,
+        detail: `Reason: ${strField(c, "Reason") || "n/a"}${c.Reopen ? ` · Reopen ${strField(c, "Reopen")}` : ""}`,
+        severity: "High",
+        timestamp: ts,
+      });
+    }
+    return { ok: true, wakes: wakes.slice(0, 14) };
+  } catch (err) {
+    return {
+      ok: false,
+      wakes: [],
+      error: err instanceof Error ? err.message : "Fetch failed",
+    };
+  }
+}
+
 interface RawAdsbAircraft {
   hex?: string;
   flight?: string;
@@ -248,6 +477,15 @@ async function fetchWikiPreTremors(): Promise<{
     { host: "de.wikipedia", lang: "DE" },
     { host: "es.wikipedia", lang: "ES" },
     { host: "en.wikipedia", lang: "EN" },
+    { host: "ko.wikipedia", lang: "KO" },
+    { host: "tr.wikipedia", lang: "TR" },
+    { host: "hi.wikipedia", lang: "HI" },
+    { host: "id.wikipedia", lang: "ID" },
+    { host: "pt.wikipedia", lang: "PT" },
+    { host: "it.wikipedia", lang: "IT" },
+    { host: "uk.wikipedia", lang: "UK" },
+    { host: "fa.wikipedia", lang: "FA" },
+    { host: "he.wikipedia", lang: "HE" },
   ];
 
   // Try yesterday first, fall back to 2 days ago if REST metrics haven't closed UTC day yet
@@ -681,6 +919,61 @@ async function fetchMacroEconomicWakes(): Promise<{
       items.push(q.value);
     }
   }
+
+  // FRED keyless CSV series: credit spreads, jobless claims and broad dollar index.
+  const fredSpecs: Array<{
+    id: string;
+    symbol: string;
+    label: string;
+    unit: string;
+    highAbs?: number;
+    modAbs?: number;
+  }> = [
+    { id: "BAMLH0A0HYM2", symbol: "FRED-HY", label: "US High-Yield Credit Spread (OAS)", unit: "%", highAbs: 4.5, modAbs: 3.5 },
+    { id: "BAMLC0A0CM", symbol: "FRED-IG", label: "US Investment-Grade Credit Spread (OAS)", unit: "%", highAbs: 1.5, modAbs: 1.25 },
+    { id: "ICSA", symbol: "FRED-CLAIMS", label: "US Initial Jobless Claims", unit: "k" },
+    { id: "DTWEXBGS", symbol: "FRED-DXY", label: "Broad US Dollar Index (FRED)", unit: "pts" },
+  ];
+  const fredResults = await Promise.allSettled(fredSpecs.map((spec) => fetchFredSeries(spec.id)));
+  fredResults.forEach((result, idx) => {
+    if (result.status !== "fulfilled" || result.value.length < 2) return;
+    const spec = fredSpecs[idx];
+    const points = result.value;
+    const factor = spec.id === "ICSA" ? 1 / 1000 : 1;
+    const closes = points.map((p) => p.close * factor);
+    const latest = closes[closes.length - 1];
+    const prev = closes[closes.length - 2];
+    const baseline = closes.slice(-31, -1);
+    const mean = baseline.reduce((a, b) => a + b, 0) / baseline.length;
+    const sd = Math.sqrt(baseline.reduce((a, b) => a + (b - mean) ** 2, 0) / baseline.length);
+    const z = sd > 1e-6 ? Number(((latest - mean) / sd).toFixed(2)) : undefined;
+    const chg = prev > 0 ? Number((((latest - prev) / prev) * 100).toFixed(2)) : undefined;
+    const stressHigh =
+      (spec.highAbs !== undefined && latest >= spec.highAbs) ||
+      (z !== undefined && z >= 2.5) ||
+      (spec.id === "ICSA" && chg !== undefined && chg >= 10);
+    const stressMod =
+      (spec.modAbs !== undefined && latest >= spec.modAbs) ||
+      (z !== undefined && z >= 1.5) ||
+      (spec.id === "ICSA" && chg !== undefined && chg >= 5);
+    const detailParts = [points[points.length - 1].date];
+    if (chg !== undefined) detailParts.push(`${chg >= 0 ? "+" : ""}${chg}% vs prior`);
+    if (z !== undefined) detailParts.push(`z=${z >= 0 ? "+" : ""}${z}σ`);
+    items.push({
+      id: `macro-${spec.symbol.toLowerCase()}`,
+      symbol: spec.symbol,
+      label: spec.label,
+      category: "Credit & Labor",
+      value: Number(latest.toFixed(spec.unit === "%" ? 2 : 0)),
+      unit: spec.unit,
+      changePercent: chg,
+      zScore: z,
+      baseline20dMean: Number(mean.toFixed(2)),
+      detail: detailParts.join(" · "),
+      stressLevel: stressHigh ? "High" : stressMod ? "Moderate" : "Info",
+      timestamp: nowIso,
+    });
+  });
 
   // Derive 10Y - 3M Yield Curve Spread (bps)
   const y10 = items.find((m) => m.symbol === "^TNX")?.value;
@@ -1266,6 +1559,7 @@ export async function getNegativeSpaceSnapshot(
   let rawLaddList: RawAdsbAircraft[] = [];
   const internetBlackouts: InternetBlackoutWake[] = [];
   const geophysicalWakes: GeophysicalWake[] = [];
+  const globalEvents: GlobalEventWake[] = [];
 
   const nowSec = Math.floor(Date.now() / 1000);
   const iodaUrl = `https://api.ioda.inetintel.cc.gatech.edu/v2/outages/alerts?from=${
@@ -1284,6 +1578,8 @@ export async function getNegativeSpaceSnapshot(
     macroRes,
     marineRes,
     cyberRes,
+    gdeltRes,
+    faaRes,
   ] = await Promise.allSettled([
     fetchJsonWithTimeout<{ ac?: RawAdsbAircraft[] }>("https://api.adsb.lol/v2/mil"),
     fetchJsonWithTimeout<{ ac?: RawAdsbAircraft[] }>("https://api.adsb.lol/v2/ladd"),
@@ -1331,6 +1627,8 @@ export async function getNegativeSpaceSnapshot(
     fetchMacroEconomicWakes(),
     fetchMaritimeChokepoints(),
     fetchCyberExploitPulse(),
+    fetchGdeltEvents(),
+    fetchFaaAirportStatus(),
   ]);
 
   if (milRes.status === "fulfilled") {
@@ -1651,6 +1949,50 @@ export async function getNegativeSpaceSnapshot(
         : "Failed",
   });
 
+  if (gdeltRes.status === "fulfilled") {
+    globalEvents.push(...gdeltRes.value.items);
+    feeds.push({
+      id: "gdelt-events",
+      name: gdeltRes.value.fallback
+        ? "Global Unrest Events (Google News 24h fallback)"
+        : "GDELT Global Events (65 languages)",
+      domain: "Unrest & Conflict",
+      status: gdeltRes.value.ok ? "ok" : "error",
+      count: globalEvents.length,
+      error: gdeltRes.value.error,
+    });
+  } else {
+    feeds.push({
+      id: "gdelt-events",
+      name: "GDELT Global Events (65 languages)",
+      domain: "Unrest & Conflict",
+      status: "error",
+      count: 0,
+      error: gdeltRes.reason instanceof Error ? gdeltRes.reason.message : "Failed",
+    });
+  }
+
+  if (faaRes.status === "fulfilled") {
+    geophysicalWakes.push(...faaRes.value.wakes);
+    feeds.push({
+      id: "faa-airport-status",
+      name: "FAA Airport Status & Delays",
+      domain: "Airport Status",
+      status: faaRes.value.ok ? "ok" : "error",
+      count: faaRes.value.wakes.length,
+      error: faaRes.value.error,
+    });
+  } else {
+    feeds.push({
+      id: "faa-airport-status",
+      name: "FAA Airport Status & Delays",
+      domain: "Airport Status",
+      status: "error",
+      count: 0,
+      error: faaRes.reason instanceof Error ? faaRes.reason.message : "Failed",
+    });
+  }
+
   const gpsJammingWakes = extractGpsJammingWakes([...rawMilList, ...rawLaddList]);
   feeds.push({
     id: "adsb-ew-jamming",
@@ -1725,8 +2067,9 @@ export async function getNegativeSpaceSnapshot(
     gpsJammingWakes,
     maritimeChokepoints,
     internetBlackouts: internetBlackouts.slice(0, 40),
-    geophysicalWakes: geophysicalWakes.slice(0, 40),
+    geophysicalWakes: geophysicalWakes.slice(0, 60),
     wikiPreTremors,
+    globalEvents: globalEvents.slice(0, 30),
     macroIndicators,
     macroLeadLag: macroVal?.macroLeadLag ?? [],
     macroReturnCones,

@@ -50,7 +50,7 @@ export function WakeTelemetryView({
     return (
       <div className="p-8 border border-[#1E2736] rounded-lg bg-[#11161F] text-sm text-slate-400">
         Connecting to live ADS-B military/LADD, IODA, RIPEstat BGP, Wikimedia, SIGMET, USGS, NASA
-        EONET, and NOAA space weather feeds...
+        EONET, NOAA space weather, FRED, FAA and GDELT feeds...
       </div>
     );
   }
@@ -834,7 +834,7 @@ export function WakeTelemetryView({
               Cross-Lingual Wikipedia Attention Pre-Tremors
             </h2>
             <p className="text-xs text-slate-400">
-              Top viewed non-evergreen entries across 8 language editions (surges frequently precede
+              Top viewed non-evergreen entries across tracked language editions (surges frequently precede
               international wire coverage).
             </p>
           </div>
@@ -844,7 +844,7 @@ export function WakeTelemetryView({
             className="px-3 py-1.5 text-xs bg-[#0D1119] border border-[#232D3F] rounded-md text-slate-200 focus:outline-none focus:border-amber-400"
           >
             <option value="ALL">All 8 Languages</option>
-            {(["AR", "RU", "ZH", "JA", "FR", "DE", "ES", "EN"] as LanguageCode[]).map((c) => (
+            {(["AR", "RU", "ZH", "JA", "FR", "DE", "ES", "EN", "KO", "TR", "HI", "ID", "PT", "IT", "UK", "FA", "HE"] as LanguageCode[]).map((c) => (
               <option key={c} value={c}>
                 {c} Wikipedia
               </option>
@@ -928,6 +928,40 @@ export function WakeTelemetryView({
           </table>
         </div>
       </section>
+
+      {/* GDELT Global Unrest & Conflict Events */}
+      {signals.globalEvents && signals.globalEvents.length > 0 && (
+        <section className="border border-[#1E2736] rounded-lg bg-[#11161F] overflow-hidden">
+          <div className="px-4 py-3 border-b border-[#1E2736]">
+            <h2 className="text-sm font-semibold text-slate-100">
+              GDELT Global Unrest &amp; Conflict Events (last 24h, 65 languages)
+            </h2>
+          </div>
+          <div className="divide-y divide-[#1E2736]">
+            {signals.globalEvents.map((ev) => (
+              <div key={ev.id} className="px-4 py-3 flex items-start justify-between gap-4 text-xs">
+                <div className="space-y-1 min-w-0">
+                  <div className="font-mono text-[11px] text-amber-300">
+                    {ev.domain} · {ev.country}
+                    {ev.language ? ` · ${ev.language.toUpperCase()}` : ""}
+                  </div>
+                  <a
+                    href={ev.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-slate-100 hover:text-amber-300 font-medium"
+                  >
+                    {ev.title}
+                  </a>
+                </div>
+                <div className="font-mono text-[11px] text-slate-500 whitespace-nowrap shrink-0">
+                  {formatTime(ev.seenAt)}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Geophysical, SIGMET & Space Weather Log */}
       <section className="border border-[#1E2736] rounded-lg bg-[#11161F] overflow-hidden">

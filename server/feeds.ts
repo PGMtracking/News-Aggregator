@@ -9,7 +9,7 @@ import type {
 } from "./types.ts";
 
 const CACHE_TTL_MS = 10 * 60 * 1000;
-const FETCH_TIMEOUT_MS = 6500;
+const FETCH_TIMEOUT_MS = 9000;
 const MAX_ITEMS_PER_SOURCE = 8;
 const DEFAULT_MAX_AGE_DAYS = 7;
 
@@ -239,8 +239,43 @@ async function fetchSingleSource(source: WireSourceConfig): Promise<{
       };
     }
 
-    const xml = await res.text();
-    const dispatches = parseFeedXml(xml, source);
+    let dispatches: WireDispatch[];
+    if (source.format === "federalregister") {
+      const data = (await res.json()) as {
+        results?: Array<{
+          title?: string;
+          abstract?: string;
+          publication_date?: string;
+          html_url?: string;
+          document_number?: string;
+        }>;
+      };
+      dispatches = (data.results ?? []).slice(0, MAX_ITEMS_PER_SOURCE).flatMap((doc, idx) => {
+        const title = stripTags(doc.title ?? "");
+        if (!title) return [];
+        const parsedDate = doc.publication_date ? Date.parse(doc.publication_date) : NaN;
+        return [
+          {
+            id: `${source.id}-${doc.document_number ?? idx}`,
+            sourceId: source.id,
+            sourceName: source.name,
+            language: source.language,
+            languageLabel: source.languageLabel,
+            region: source.region,
+            sector: source.sector,
+            title,
+            summary: stripTags(doc.abstract ?? "").slice(0, 260),
+            link: safeHttpUrl(doc.html_url ?? "", source.url),
+            publishedAt: Number.isNaN(parsedDate)
+              ? new Date().toISOString()
+              : new Date(parsedDate).toISOString(),
+          },
+        ];
+      });
+    } else {
+      const xml = await res.text();
+      dispatches = parseFeedXml(xml, source);
+    }
 
     return {
       status: {

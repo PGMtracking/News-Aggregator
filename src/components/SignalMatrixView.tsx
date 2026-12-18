@@ -49,7 +49,7 @@ export function SignalMatrixView({
       <div className="p-8 border border-[#1E2736] rounded-lg bg-[#11161F] text-center space-y-3">
         <Compass className="w-6 h-6 text-slate-500 mx-auto" />
         <p className="text-sm text-slate-300">
-          Loading live 8-bureau dispatches or run an Anomaly Scan to populate the coverage
+                              Loading live dispatches or run an Anomaly Scan to populate the coverage
           asymmetry matrix.
         </p>
         <button
@@ -66,8 +66,8 @@ export function SignalMatrixView({
         {!brief && (
           <div className="px-4 py-2.5 border border-[#1E2736] rounded-md bg-[#11161F] font-mono text-[11px] text-amber-300">
             Zero-AI Deterministic Cross-Lingual Matrix active (scoring{" "}
-            {wireSnapshot?.dispatches.length ?? 0} live dispatches across 8 bureaus without
-            LLM quota)
+                                  {wireSnapshot?.dispatches.length ?? 0} live dispatches across all language
+                      bureaus without LLM quota)
           </div>
         )}
         <div className="overflow-x-auto border border-[#1E2736] rounded-lg bg-[#11161F]">

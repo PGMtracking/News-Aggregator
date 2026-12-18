@@ -864,7 +864,7 @@ const BRIEF_RESPONSE_SCHEMA = {
     signalMatrix: {
       type: "array",
       description:
-        "5 to 6 cross-lingual narrative rows showing coverage presence, absence, and framing delta across the 8 bureaus.",
+        "5 to 6 cross-lingual narrative rows showing coverage presence, absence, and framing delta across the language bureaus.",
       items: {
         type: "object",
         properties: {
