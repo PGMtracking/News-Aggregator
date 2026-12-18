@@ -516,6 +516,8 @@ export interface LedgerIndicatorCheck {
   liveLabel?: string;
   /** true/false when a live reading was compared; null when not measurable. */
   met: boolean | null;
+  /** First time this threshold was hit while the prediction was tracked. */
+  firstHitAt?: string;
   note: string;
 }
 
@@ -539,6 +541,10 @@ export interface PredictionLedgerEntry {
   ageDays?: number;
   horizonDays?: number;
   expired?: boolean;
+  firstThresholdHitAt?: string;
+  thresholdEverHitCount?: number;
+  resolvedAt?: string;
+  outcomeNote?: string;
 }
 
 export interface OmissionSignal {

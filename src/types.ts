@@ -502,6 +502,7 @@ export interface LedgerIndicatorCheck {
   liveValue?: number;
   liveLabel?: string;
   met: boolean | null;
+  firstHitAt?: string;
   note: string;
 }
 
@@ -525,6 +526,10 @@ export interface PredictionLedgerEntry {
   ageDays?: number;
   horizonDays?: number;
   expired?: boolean;
+  firstThresholdHitAt?: string;
+  thresholdEverHitCount?: number;
+  resolvedAt?: string;
+  outcomeNote?: string;
 }
 
 export interface OmissionSignal {

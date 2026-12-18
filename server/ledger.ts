@@ -90,7 +90,7 @@ export function buildLiveReadings(signals: NegativeSpaceSnapshot): Map<string, L
   ).length;
   readings.set("IODA-DARK", {
     value: darkAsns,
-    label: "IODA/BGP networks >=90% dark (current alert window)",
+    label: "IODA/BGP networks >=90% dark (last 24h alert window)",
     unit: "ASNs",
   });
 
@@ -193,6 +193,43 @@ export function evaluateWatchIndicators(
 ): LedgerIndicatorCheck[] {
   const readings = buildLiveReadings(signals);
   return watchIndicators.map((wi) => checkWatchIndicator(wi, readings));
+}
+
+export interface LedgerVerdictInput {
+  currentStatus: "Active" | "Corroborated" | "Invalidated";
+  expired: boolean;
+  thresholdTotal: number;
+  thresholdEverHit: number;
+  matchesCount: number;
+  stressedBenchmarkHits: number;
+}
+
+/**
+ * Decide whether a prediction is resolved. Active entries stay Active until the horizon
+ * ends, then resolve to Corroborated or Invalidated based on threshold hits recorded
+ * during the window (or wire/macro evidence for entries without measurable thresholds).
+ * Manual statuses are never overwritten.
+ */
+export function decideLedgerStatus(
+  input: LedgerVerdictInput
+): { status: "Active" | "Corroborated" | "Invalidated"; resolvedNow: boolean } {
+  if (input.currentStatus !== "Active") {
+    return { status: input.currentStatus, resolvedNow: false };
+  }
+  if (!input.expired) {
+    return { status: "Active", resolvedNow: false };
+  }
+
+  let corroborated: boolean;
+  if (input.thresholdTotal > 0) {
+    corroborated = input.thresholdEverHit >= 1;
+  } else {
+    corroborated = input.matchesCount >= 3 && input.stressedBenchmarkHits >= 1;
+  }
+  return {
+    status: corroborated ? "Corroborated" : "Invalidated",
+    resolvedNow: true,
+  };
 }
 
 export type { MacroMarketWake };

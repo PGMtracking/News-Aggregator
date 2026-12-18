@@ -10,7 +10,7 @@ import {
 } from "./precedents.ts";
 import { inferCorridorFromText } from "./history.ts";
 import { getNegativeSpaceSnapshot } from "./signals.ts";
-import { evaluateWatchIndicators } from "./ledger.ts";
+import { decideLedgerStatus, evaluateWatchIndicators } from "./ledger.ts";
 import type {
   AircraftMissionClass,
   BlipOffEvent,
@@ -981,10 +981,24 @@ function sweepLedgerWithData(
   ];
 
   for (const entry of state.predictionLedger) {
-    const indicatorChecks = evaluateWatchIndicators(entry.watchIndicators, signals);
+    const previousByIndicator = new Map(
+      (entry.indicatorChecks ?? []).map((c) => [c.indicator, c])
+    );
+    const indicatorChecks = evaluateWatchIndicators(entry.watchIndicators, signals).map((c) => {
+      const prevHitAt = previousByIndicator.get(c.indicator)?.firstHitAt;
+      return {
+        ...c,
+        firstHitAt: c.met === true ? prevHitAt ?? nowIso : prevHitAt,
+      };
+    });
     const measurable = indicatorChecks.filter((c) => c.met !== null);
     const thresholdTotal = measurable.length;
     const thresholdMetCount = measurable.filter((c) => c.met === true).length;
+    const hitChecks = indicatorChecks.filter((c) => c.firstHitAt);
+    const thresholdEverHitCount = hitChecks.length;
+    const firstThresholdHitAt = hitChecks
+      .map((c) => c.firstHitAt as string)
+      .sort()[0];
 
     const matches: string[] = [];
     for (const indicator of entry.watchIndicators) {
@@ -1039,10 +1053,12 @@ function sweepLedgerWithData(
       Math.round((nowMs - (Date.parse(entry.createdAt) || nowMs)) / 86400000)
     );
 
-    const expired = ageDays > horizonDays;
+    const expired = ageDays >= horizonDays;
     entry.indicatorChecks = indicatorChecks;
     entry.thresholdMetCount = thresholdMetCount;
     entry.thresholdTotal = thresholdTotal;
+    entry.thresholdEverHitCount = thresholdEverHitCount;
+    entry.firstThresholdHitAt = firstThresholdHitAt;
     entry.ageDays = ageDays;
     entry.horizonDays = horizonDays;
     entry.expired = expired;
@@ -1050,32 +1066,52 @@ function sweepLedgerWithData(
     const metLabels = indicatorChecks
       .filter((c) => c.met === true)
       .map((c) => `${c.symbol}: ${c.liveValue} ${c.operator} ${c.threshold}`);
-    const thresholdSummary =
-      thresholdTotal > 0
-        ? `Thresholds met ${thresholdMetCount}/${thresholdTotal}`
-        : "No measurable threshold";
     const textSummary =
       matchedReadings.length > 0
         ? `macro: ${matchedReadings.slice(0, 3).join(" · ")}`
         : `${matches.length} live wire/wake match${matches.length === 1 ? "" : "es"}`;
-    entry.autoScoreSummary = `${thresholdSummary} (${ageDays}d/${horizonDays}d${
-      expired ? ", expired" : ""
-    }) · ${textSummary}${metLabels.length > 0 ? ` · Hit: ${metLabels.slice(0, 3).join(" ; ")}` : ""}`;
+
+    const verdict = decideLedgerStatus({
+      currentStatus: entry.status,
+      expired,
+      thresholdTotal,
+      thresholdEverHit: thresholdEverHitCount,
+      matchesCount: matches.length,
+      stressedBenchmarkHits,
+    });
+
+    if (verdict.resolvedNow) {
+      entry.status = verdict.status;
+      entry.resolvedAt = nowIso;
+      if (thresholdTotal > 0) {
+        entry.outcomeNote =
+          verdict.status === "Corroborated"
+            ? `Resolved at day ${ageDays}/${horizonDays}: ${thresholdEverHitCount} of ${thresholdTotal} thresholds hit during window${
+                firstThresholdHitAt ? ` (first hit ${firstThresholdHitAt.slice(0, 16)}Z)` : ""} — ${hitChecks
+                  .slice(0, 3)
+                  .map((c) => `${c.symbol} ${c.operator} ${c.threshold}`)
+                  .join(" ; ")}`
+            : `Resolved at day ${ageDays}/${horizonDays}: 0 of ${thresholdTotal} thresholds hit by deadline.`;
+      } else {
+        entry.outcomeNote =
+          verdict.status === "Corroborated"
+            ? `Resolved at day ${ageDays}/${horizonDays}: no numeric thresholds; ${matches.length} wire matches with stressed macro evidence.`
+            : `Resolved at day ${ageDays}/${horizonDays}: no numeric thresholds and insufficient wire/macro evidence.`;
+      }
+    }
+
+    const thresholdSummary =
+      thresholdTotal > 0
+        ? `Thresholds now ${thresholdMetCount}/${thresholdTotal} · hit during window ${thresholdEverHitCount}/${thresholdTotal}`
+        : "No measurable threshold";
+    entry.autoScoreSummary = verdict.resolvedNow && entry.outcomeNote
+      ? entry.outcomeNote
+      : `Tracking day ${ageDays}/${horizonDays} · ${thresholdSummary} · ${textSummary}${
+          metLabels.length > 0 ? ` · Now hit: ${metLabels.slice(0, 3).join(" ; ")}` : ""
+        }`;
 
     entry.matchedSignals = matches;
     entry.lastCheckedAt = nowIso;
-
-    if (entry.status === "Active") {
-      const thresholdCorroborated = thresholdMetCount >= 1;
-      const keywordCorroborated = matches.length >= 3 && stressedBenchmarkHits >= 1;
-      if (thresholdCorroborated || keywordCorroborated) {
-        entry.status = "Corroborated";
-      } else if (expired) {
-        if (thresholdTotal > 0 ? thresholdMetCount === 0 : matches.length < 3) {
-          entry.status = "Invalidated";
-        }
-      }
-    }
   }
 
   return state.predictionLedger;

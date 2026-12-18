@@ -766,8 +766,10 @@ export function LedgerView({
                       {item.horizon} · Confidence: {item.confidence} · Logged{" "}
                       {formatDate(item.createdAt)}
                       {item.lastCheckedAt ? ` · Checked ${formatDate(item.lastCheckedAt)}` : ""}
-                      {typeof item.thresholdTotal === "number" ?
-                        ` · Thresholds ${item.thresholdMetCount ?? 0}/${item.thresholdTotal}`
+                      {typeof item.thresholdTotal === "number"
+                        ? ` · Thresholds now ${item.thresholdMetCount ?? 0}/${item.thresholdTotal} · hit during window ${
+                            item.thresholdEverHitCount ?? 0
+                          }/${item.thresholdTotal}`
                         : ""}
                       {item.expired ? " · Expired" : ""}
                     </div>
@@ -804,6 +806,15 @@ export function LedgerView({
                   <h2 className="text-base font-semibold text-slate-100">{item.trajectoryTitle}</h2>
                   <p className="text-sm text-slate-300 leading-relaxed">{item.inferredMechanism}</p>
 
+                  {item.outcomeNote && (
+                    <div
+                      className={`font-mono tabular-nums text-[11px] ${
+                        item.status === "Corroborated" ? "text-emerald-300" : "text-slate-400"
+                      }`}
+                    >
+                      {item.outcomeNote}
+                    </div>
+                  )}
                   {item.autoScoreSummary && (
                     <div className="font-mono tabular-nums text-[11px] text-sky-300">
                       {item.autoScoreSummary}
@@ -837,7 +848,12 @@ export function LedgerView({
                                   — live {chk.liveValue} {chk.operator} {chk.threshold}
                                 </span>
                               )}
-                              <div className="text-[10px] text-slate-500 pl-4">{chk.note}</div>
+                              <div className="text-[10px] text-slate-500 pl-4">
+                                {chk.note}
+                                {chk.firstHitAt
+                                  ? ` First hit ${formatDate(chk.firstHitAt)}.`
+                                  : ""}
+                              </div>
                             </li>
                           ))}
                         </ul>

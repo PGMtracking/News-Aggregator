@@ -3,7 +3,12 @@ import test from "node:test";
 import { buildZeroAiSignalMatrix } from "./asymmetry.ts";
 import { dedupeAndFilterDispatches, normalizeTitle, parseFeedXml } from "./feeds.ts";
 import { inferCorridorFromText, normalizeCrossLingualText } from "./history.ts";
-import { buildLiveReadings, checkWatchIndicator, parseIndicatorThreshold } from "./ledger.ts";
+import {
+  buildLiveReadings,
+  checkWatchIndicator,
+  decideLedgerStatus,
+  parseIndicatorThreshold,
+} from "./ledger.ts";
 import type {
   MacroMarketWake,
   NegativeSpaceSnapshot,
@@ -176,6 +181,84 @@ test("checkWatchIndicator compares live macro values against thresholds", () => 
 
   const unmapped = checkWatchIndicator("Fed SRF usage > $50B/day", readings);
   assert.equal(unmapped.met, null);
+});
+
+test("decideLedgerStatus resolves only at horizon and never overrides manual status", () => {
+  // Day 0 with a hit stays Active.
+  assert.deepEqual(
+    decideLedgerStatus({
+      currentStatus: "Active",
+      expired: false,
+      thresholdTotal: 5,
+      thresholdEverHit: 1,
+      matchesCount: 2,
+      stressedBenchmarkHits: 3,
+    }),
+    { status: "Active", resolvedNow: false }
+  );
+
+  // Expired with at least one threshold hit during the window -> Corroborated.
+  assert.deepEqual(
+    decideLedgerStatus({
+      currentStatus: "Active",
+      expired: true,
+      thresholdTotal: 5,
+      thresholdEverHit: 1,
+      matchesCount: 0,
+      stressedBenchmarkHits: 0,
+    }),
+    { status: "Corroborated", resolvedNow: true }
+  );
+
+  // Expired with no threshold hit -> Invalidated.
+  assert.deepEqual(
+    decideLedgerStatus({
+      currentStatus: "Active",
+      expired: true,
+      thresholdTotal: 5,
+      thresholdEverHit: 0,
+      matchesCount: 4,
+      stressedBenchmarkHits: 2,
+    }),
+    { status: "Invalidated", resolvedNow: true }
+  );
+
+  // No measurable thresholds: needs 3+ wire matches and stressed macro evidence.
+  assert.equal(
+    decideLedgerStatus({
+      currentStatus: "Active",
+      expired: true,
+      thresholdTotal: 0,
+      thresholdEverHit: 0,
+      matchesCount: 3,
+      stressedBenchmarkHits: 1,
+    }).status,
+    "Corroborated"
+  );
+  assert.equal(
+    decideLedgerStatus({
+      currentStatus: "Active",
+      expired: true,
+      thresholdTotal: 0,
+      thresholdEverHit: 0,
+      matchesCount: 2,
+      stressedBenchmarkHits: 3,
+    }).status,
+    "Invalidated"
+  );
+
+  // Manual status is kept as-is.
+  assert.deepEqual(
+    decideLedgerStatus({
+      currentStatus: "Corroborated",
+      expired: true,
+      thresholdTotal: 1,
+      thresholdEverHit: 0,
+      matchesCount: 0,
+      stressedBenchmarkHits: 0,
+    }),
+    { status: "Corroborated", resolvedNow: false }
+  );
 });
 
 test("asymmetry matrix uses English translations for non-English bureaus", () => {
