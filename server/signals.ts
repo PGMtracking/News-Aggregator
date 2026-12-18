@@ -187,8 +187,14 @@ async function fetchFredSeries(seriesId: string): Promise<SeriesPoint[]> {
  * GDELT DOC 2.0 API: free, keyless event coverage across 65 languages.
  * The public endpoint allows about one request every 5 seconds, so retry once.
  */
+const UNREST_NOISE_RE =
+  /flashbacks?|premier league|la liga|serie a|champions league|world cup|\bnba\b|\bnfl\b|\bmlb\b|\bnhl\b|grand prix|formula 1|\bf1\b|transfer|innings|wicket|striker|midfielder|boxing|\bufc\b|tennis|cricket|basketball|short-term rental|real estate listing|deals of the day|book riot/i;
+const UNREST_KEEP_RE =
+  /protest|riot|clash|unrest|uprising|insurgen|demonstrat|rebel|militant|armed conflict|ceasefire/i;
+
 async function fetchUnrestFallbackEvents(): Promise<GlobalEventWake[]> {
-  const q = "protest OR riot OR clashes OR insurgency OR conflict when:1d";
+  const q =
+    'protest OR riot OR insurgency OR "armed conflict" OR crackdown OR uprising when:1d -sports -football -racing -match -league';
   const url = `https://news.google.com/rss/search?q=${encodeURIComponent(
     q
   )}&hl=en-US&gl=US&ceid=US:en`;
@@ -197,6 +203,10 @@ async function fetchUnrestFallbackEvents(): Promise<GlobalEventWake[]> {
     rss?: { channel?: { item?: unknown } };
   };
   return recordList(parsed.rss?.channel?.item)
+    .filter((rec) => {
+      const title = strField(rec, "title");
+      return Boolean(title) && !UNREST_NOISE_RE.test(title) && UNREST_KEEP_RE.test(title);
+    })
     .slice(0, 12)
     .flatMap((rec, idx) => {
       const title = strField(rec, "title");
@@ -208,7 +218,7 @@ async function fetchUnrestFallbackEvents(): Promise<GlobalEventWake[]> {
           id: `news-unrest-${idx}-${Buffer.from(link).toString("base64").slice(0, 8)}`,
           title,
           url: link,
-          domain: strField(rec, "source") || "Google News",
+          domain: "Google News fallback",
           country: "Global",
           language: "en",
           seenAt: Number.isNaN(parsedDate)
@@ -431,7 +441,8 @@ function extractGpsJammingWakes(list: RawAdsbAircraft[]): GpsJammingWake[] {
     const alt = typeof ac.alt_baro === "number" ? ac.alt_baro : null;
     if (alt !== null && alt < 1500) continue;
 
-    const nacDegraded = typeof ac.nac_p === "number" && ac.nac_p <= 5;
+    // NACp = 0 means the transponder reports no accuracy data. It is not evidence of jamming.
+    const nacDegraded = typeof ac.nac_p === "number" && ac.nac_p >= 1 && ac.nac_p <= 5;
     const recentGpsDrop = typeof ac.gpsOkBefore === "number";
     if (!nacDegraded && !recentGpsDrop) continue;
 
@@ -450,7 +461,7 @@ function extractGpsJammingWakes(list: RawAdsbAircraft[]): GpsJammingWake[] {
       nic: typeof ac.nic === "number" ? ac.nic : null,
       gpsLostAt: recentGpsDrop ? new Date(ac.gpsOkBefore! * 1000).toISOString() : undefined,
       severity:
-        (typeof ac.nac_p === "number" && ac.nac_p <= 2) ||
+        (typeof ac.nac_p === "number" && ac.nac_p >= 1 && ac.nac_p <= 2) ||
         theater === "Europe / Baltic / Black Sea" ||
         theater === "MENA / Levant / Red Sea"
           ? "High"
@@ -461,7 +472,7 @@ function extractGpsJammingWakes(list: RawAdsbAircraft[]): GpsJammingWake[] {
 }
 
 const WIKI_IGNORE_RE =
-  /^(Main_Page|Special:|Wikipedia:|Portal:|File:|Help:|Template:|Category:|الصفحة_الرئيسية|Заглавная_страница|Служебная:|メインページ|特別:|首页|Special%3A|Cookie|YouTube|Google|ChatGPT|Pornhub|XVideos)/i;
+  /^(Main_Page|Special:|Wikipedia:|Portal:|File:|Help:|Template:|Category:|الصفحة_الرئيسية|الصفحة_الرئيسة|Заглавная_страница|Служебная:|メインページ|特別:|首页|대문|Ana_Sayfa|मुख्य_पृष्ठ|Halaman_Utama|Página_principal|Pagina_principale|Головна_сторінка|صفحهٔ_اصلی|עמוד_ראשי|Special%3A|Cookie|YouTube|Google|ChatGPT|Pornhub|XVideos)/i;
 
 async function fetchWikiPreTremors(): Promise<{
   ok: boolean;
@@ -578,7 +589,9 @@ async function verifyAsnWithRipeBgp(blackouts: InternetBlackoutWake[]): Promise<
           announcedPrefixesV4: prefixes,
           risPeersSeeing: peers,
           visibilityStatus:
-            prefixes === 0 || peers === 0
+            peers === 0
+              ? "Unverified"
+              : prefixes === 0
               ? "Zero / Dark"
               : peers < 150
               ? "Degraded"
@@ -932,7 +945,7 @@ async function fetchMacroEconomicWakes(): Promise<{
     { id: "BAMLH0A0HYM2", symbol: "FRED-HY", label: "US High-Yield Credit Spread (OAS)", unit: "%", highAbs: 4.5, modAbs: 3.5 },
     { id: "BAMLC0A0CM", symbol: "FRED-IG", label: "US Investment-Grade Credit Spread (OAS)", unit: "%", highAbs: 1.5, modAbs: 1.25 },
     { id: "ICSA", symbol: "FRED-CLAIMS", label: "US Initial Jobless Claims", unit: "k" },
-    { id: "DTWEXBGS", symbol: "FRED-DXY", label: "Broad US Dollar Index (FRED)", unit: "pts" },
+    { id: "DTWEXBGS", symbol: "FRED-DXY", label: "Fed Broad Dollar Index (FRED, not ICE DXY)", unit: "pts" },
   ];
   const fredResults = await Promise.allSettled(fredSpecs.map((spec) => fetchFredSeries(spec.id)));
   fredResults.forEach((result, idx) => {
@@ -1769,8 +1782,15 @@ export async function getNegativeSpaceSnapshot(
 
   if (sigmetRes.status === "fulfilled") {
     const sigmets = Array.isArray(sigmetRes.value) ? sigmetRes.value : [];
+    const seenSigmet = new Set<string>();
     const highHazard = sigmets
       .filter((s) => s.hazard === "VA" || s.hazard === "TC" || s.hazard === "TURB" || s.hazard === "TS")
+      .filter((s) => {
+        const key = `${s.icaoId ?? "fir"}|${s.hazard ?? ""}|${s.qualifier ?? ""}|${s.top ?? ""}`;
+        if (seenSigmet.has(key)) return false;
+        seenSigmet.add(key);
+        return true;
+      })
       .slice(0, 12);
     for (let i = 0; i < highHazard.length; i++) {
       const s = highHazard[i];
@@ -1889,7 +1909,7 @@ export async function getNegativeSpaceSnapshot(
     wikiRes.status === "fulfilled" ? wikiRes.value.items : [];
   feeds.push({
     id: "wiki-pretremors",
-    name: "Wikimedia 8-Lang Top Views",
+    name: "Wikimedia 17-Lang Top Views",
     domain: "Attention Pre-Tremors",
     status: wikiRes.status === "fulfilled" && wikiRes.value.ok ? "ok" : "error",
     count: wikiPreTremors.length,
@@ -1954,7 +1974,7 @@ export async function getNegativeSpaceSnapshot(
     feeds.push({
       id: "gdelt-events",
       name: gdeltRes.value.fallback
-        ? "Global Unrest Events (Google News 24h fallback)"
+        ? "Global Unrest Headlines (Google News 24h fallback)"
         : "GDELT Global Events (65 languages)",
       domain: "Unrest & Conflict",
       status: gdeltRes.value.ok ? "ok" : "error",
@@ -1964,7 +1984,7 @@ export async function getNegativeSpaceSnapshot(
   } else {
     feeds.push({
       id: "gdelt-events",
-      name: "GDELT Global Events (65 languages)",
+      name: "Global Unrest Events (GDELT + fallback)",
       domain: "Unrest & Conflict",
       status: "error",
       count: 0,

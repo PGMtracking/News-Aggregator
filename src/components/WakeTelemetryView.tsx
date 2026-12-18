@@ -399,17 +399,18 @@ export function WakeTelemetryView({
             <div className="px-4 py-3 border-b border-[#1E2736] flex items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-semibold text-slate-100">
-                  GNSS / GPS Electronic Warfare Wakes ({signals.gpsJammingWakes?.length ?? 0})
+                  GNSS Accuracy-Degraded Tracks ({signals.gpsJammingWakes?.length ?? 0})
                 </h2>
                 <p className="text-xs text-slate-400">
-                  Airborne transponders (&ge;1,500 ft) reporting NACp &le; 5 or recent GPS lock loss.
+                  Airborne transponders (&ge;1,500 ft) reporting NACp 1–5 or recent GPS lock loss. NACp=0
+                  means no accuracy data (not jamming) and is not counted.
                 </p>
               </div>
               <span className="font-mono text-[11px] text-rose-300">ADS-B EW Sensor</span>
             </div>
             {!signals.gpsJammingWakes || signals.gpsJammingWakes.length === 0 ? (
               <div className="p-4 text-xs text-slate-400">
-                No airborne NACp &le; 5 GNSS degradation wakes detected in current military/LADD
+                No airborne NACp 1–5 or GPS lock-loss wakes detected in the current military/LADD
                 snapshot.
               </div>
             ) : (
@@ -612,7 +613,7 @@ export function WakeTelemetryView({
             </h2>
             <p className="font-mono text-[11px] text-slate-400">
               Amber: Tanker / ISR / Airlift · Slate: Other Mil · Rose: LADD Masked · Red Ring: GNSS
-              EW Jamming · Emerald Square: Chokepoint · Sky: Seismic / SIGMET / Thermal
+              Accuracy Degraded · Emerald Square: Chokepoint · Sky: Seismic / SIGMET / Thermal
             </p>
           </div>
           <div className="font-mono text-[11px] text-slate-500">
@@ -736,7 +737,7 @@ export function WakeTelemetryView({
                   stroke="#F43F5E"
                   strokeWidth={1.5}
                 >
-                  <title>{`[GNSS EW Jamming] ${j.callsign} (${j.aircraftType}) · ${j.theater} · NACp=${
+                  <title>{`[GNSS accuracy degraded] ${j.callsign} (${j.aircraftType}) · ${j.theater} · NACp=${
                     j.nacP ?? "?"
                   } NIC=${j.nic ?? "?"}`}</title>
                 </circle>
@@ -826,16 +827,16 @@ export function WakeTelemetryView({
         </section>
       </div>
 
-      {/* Wikimedia 8-Language Collective Attention Pre-Tremors */}
+      {/* Wikimedia 17-Language Collective Attention Pre-Tremors */}
       <section className="border border-[#1E2736] rounded-lg bg-[#11161F] overflow-hidden">
         <div className="px-4 py-3 border-b border-[#1E2736] flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold text-slate-100">
-              Cross-Lingual Wikipedia Attention Pre-Tremors
+              Cross-Lingual Wikipedia Attention Leads
             </h2>
             <p className="text-xs text-slate-400">
-              Top viewed non-evergreen entries across tracked language editions (surges frequently precede
-              international wire coverage).
+              Top viewed entries across tracked language editions. A view spike is a lead, not proof:
+              the list mixes news-driven spikes with pop-culture pages.
             </p>
           </div>
           <select
@@ -843,7 +844,7 @@ export function WakeTelemetryView({
             onChange={(e) => setWikiLangFilter(e.target.value as LanguageCode | "ALL")}
             className="px-3 py-1.5 text-xs bg-[#0D1119] border border-[#232D3F] rounded-md text-slate-200 focus:outline-none focus:border-amber-400"
           >
-            <option value="ALL">All 8 Languages</option>
+            <option value="ALL">All 17 Languages</option>
             {(["AR", "RU", "ZH", "JA", "FR", "DE", "ES", "EN", "KO", "TR", "HI", "ID", "PT", "IT", "UK", "FA", "HE"] as LanguageCode[]).map((c) => (
               <option key={c} value={c}>
                 {c} Wikipedia
@@ -930,38 +931,51 @@ export function WakeTelemetryView({
       </section>
 
       {/* GDELT Global Unrest & Conflict Events */}
-      {signals.globalEvents && signals.globalEvents.length > 0 && (
-        <section className="border border-[#1E2736] rounded-lg bg-[#11161F] overflow-hidden">
-          <div className="px-4 py-3 border-b border-[#1E2736]">
-            <h2 className="text-sm font-semibold text-slate-100">
-              GDELT Global Unrest &amp; Conflict Events (last 24h, 65 languages)
-            </h2>
-          </div>
-          <div className="divide-y divide-[#1E2736]">
-            {signals.globalEvents.map((ev) => (
-              <div key={ev.id} className="px-4 py-3 flex items-start justify-between gap-4 text-xs">
-                <div className="space-y-1 min-w-0">
-                  <div className="font-mono text-[11px] text-amber-300">
-                    {ev.domain} · {ev.country}
-                    {ev.language ? ` · ${ev.language.toUpperCase()}` : ""}
+      {signals.globalEvents && signals.globalEvents.length > 0 && (() => {
+        const isFallback = signals.globalEvents.some(
+          (ev) => ev.domain === "Google News fallback"
+        );
+        return (
+          <section className="border border-[#1E2736] rounded-lg bg-[#11161F] overflow-hidden">
+            <div className="px-4 py-3 border-b border-[#1E2736]">
+              <h2 className="text-sm font-semibold text-slate-100">
+                {isFallback
+                  ? "Global Unrest Headlines (Google News 24h fallback)"
+                  : "GDELT Global Unrest & Conflict Events (last 24h, 65 languages)"}
+              </h2>
+              {isFallback && (
+                <p className="text-xs text-slate-400">
+                  GDELT is rate-limited from this network. These are live English Google News search
+                  results, not GDELT event data.
+                </p>
+              )}
+            </div>
+            <div className="divide-y divide-[#1E2736]">
+              {signals.globalEvents.map((ev) => (
+                <div key={ev.id} className="px-4 py-3 flex items-start justify-between gap-4 text-xs">
+                  <div className="space-y-1 min-w-0">
+                    <div className="font-mono text-[11px] text-amber-300">
+                      {ev.domain} · {ev.country}
+                      {ev.language ? ` · ${ev.language.toUpperCase()}` : ""}
+                    </div>
+                    <a
+                      href={ev.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-slate-100 hover:text-amber-300 font-medium"
+                    >
+                      {ev.title}
+                    </a>
                   </div>
-                  <a
-                    href={ev.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-slate-100 hover:text-amber-300 font-medium"
-                  >
-                    {ev.title}
-                  </a>
+                  <div className="font-mono text-[11px] text-slate-500 whitespace-nowrap shrink-0">
+                    {formatTime(ev.seenAt)}
+                  </div>
                 </div>
-                <div className="font-mono text-[11px] text-slate-500 whitespace-nowrap shrink-0">
-                  {formatTime(ev.seenAt)}
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
+              ))}
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Geophysical, SIGMET & Space Weather Log */}
       <section className="border border-[#1E2736] rounded-lg bg-[#11161F] overflow-hidden">

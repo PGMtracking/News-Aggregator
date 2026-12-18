@@ -519,7 +519,7 @@ function buildWakeDigest(signals?: NegativeSpaceSnapshot): string {
   }
 
   if (signals.gpsJammingWakes && signals.gpsJammingWakes.length > 0) {
-    lines.push("GNSS / GPS EW INTERFERENCE (ADSB NACp <= 5 or gpsOkBefore lost):");
+    lines.push("GNSS ACCURACY DEGRADATION (ADSB NACp 1-5 or recent GPS lock loss; NACp=0 means no accuracy data, not jamming):");
     for (const j of signals.gpsJammingWakes.slice(0, 8)) {
       lines.push(
         `  - [${j.severity}] ${j.callsign} (${j.aircraftType}) in ${j.theater} at (${j.lat.toFixed(2)}, ${j.lon.toFixed(2)}) · NACp=${j.nacP ?? "?"}, NIC=${j.nic ?? "?"}`
@@ -777,6 +777,26 @@ async function runGroundedCrossCheck(
 // Structured brief schema
 // ---------------------------------------------------------------------------
 
+const ALL_LANG_CODES: LanguageCode[] = [
+  "EN",
+  "FR",
+  "DE",
+  "ES",
+  "AR",
+  "RU",
+  "ZH",
+  "JA",
+  "KO",
+  "TR",
+  "HI",
+  "ID",
+  "PT",
+  "IT",
+  "UK",
+  "FA",
+  "HE",
+];
+
 const BRIEF_RESPONSE_SCHEMA = {
   type: "object",
   properties: {
@@ -788,18 +808,18 @@ const BRIEF_RESPONSE_SCHEMA = {
     omissions: {
       type: "array",
       description:
-        "3 to 4 structural omissions: stories prominent in some language bureaus but conspicuously absent or downplayed in others.",
+        "3 to 4 structural omissions: stories prominent in some language bureaus but conspicuously absent or downplayed in others. reportingBureaus and silentBureaus must not overlap: reportingBureaus lists languages that cover the topic, silentBureaus lists languages that do not. Use only languages that have dispatches in the provided wire digest.",
       items: {
         type: "object",
         properties: {
           topic: { type: "string" },
           reportingBureaus: {
             type: "array",
-            items: { type: "string", enum: ["EN", "FR", "DE", "ES", "AR", "RU", "ZH", "JA"] },
+            items: { type: "string", enum: ALL_LANG_CODES },
           },
           silentBureaus: {
             type: "array",
-            items: { type: "string", enum: ["EN", "FR", "DE", "ES", "AR", "RU", "ZH", "JA"] },
+            items: { type: "string", enum: ALL_LANG_CODES },
           },
           whatIsReported: { type: "string" },
           whatIsOmitted: { type: "string" },
@@ -829,7 +849,7 @@ const BRIEF_RESPONSE_SCHEMA = {
           adjacentIndicators: { type: "array", items: { type: "string" } },
           languagesInvolved: {
             type: "array",
-            items: { type: "string", enum: ["EN", "FR", "DE", "ES", "AR", "RU", "ZH", "JA"] },
+            items: { type: "string", enum: ALL_LANG_CODES },
           },
           divergenceMechanism: { type: "string" },
           whyItMatters: { type: "string" },
@@ -871,11 +891,11 @@ const BRIEF_RESPONSE_SCHEMA = {
           narrative: { type: "string" },
           languagesPresent: {
             type: "array",
-            items: { type: "string", enum: ["EN", "FR", "DE", "ES", "AR", "RU", "ZH", "JA"] },
+            items: { type: "string", enum: ALL_LANG_CODES },
           },
           languagesAbsent: {
             type: "array",
-            items: { type: "string", enum: ["EN", "FR", "DE", "ES", "AR", "RU", "ZH", "JA"] },
+            items: { type: "string", enum: ALL_LANG_CODES },
           },
           framingDelta: { type: "string" },
           asymmetryLevel: { type: "string", enum: ["High", "Moderate", "Low"] },
@@ -1008,6 +1028,8 @@ Non-English dispatches are translated to English for you; the original language 
 Strict analytical standards:
 - Ground every claim in the provided live wires, macro benchmarks, wake telemetry, pre-indexed precedent matches, novelty alerts, and grounded memo.
 - Distinguish clearly between observed data vs. analytical inference.
+- In omissions, reportingBureaus and silentBureaus must be disjoint: reportingBureaus lists languages whose dispatches cover the topic, silentBureaus lists languages with no dispatch on it. Never list a language in both. For signalMatrix, languagesPresent and languagesAbsent must also be disjoint.
+- GNSS accuracy wakes mean NACp 1-5 or recent GPS lock loss; NACp=0 means the transponder reports no accuracy data and is not evidence of jamming.
 - Never invent fabricated statistics or sensationalist conspiracy claims; keep tone sober, institutional, and evidence-linked.`;
 
   const prompt = [
@@ -1045,6 +1067,22 @@ Strict analytical standards:
   });
 
   const bureausResponded = snapshot.bureaus.filter((b) => b.status === "ok").length;
+  const omissions = (parsed.omissions ?? []).map((o) => {
+    const reportingBureaus = Array.from(new Set(o.reportingBureaus ?? []));
+    const reportingSet = new Set(reportingBureaus);
+    const silentBureaus = Array.from(new Set(o.silentBureaus ?? [])).filter(
+      (l) => !reportingSet.has(l)
+    );
+    return { ...o, reportingBureaus, silentBureaus };
+  });
+  const signalMatrix = (parsed.signalMatrix ?? []).map((row) => {
+    const languagesPresent = Array.from(new Set(row.languagesPresent ?? []));
+    const presentSet = new Set(languagesPresent);
+    const languagesAbsent = Array.from(new Set(row.languagesAbsent ?? [])).filter(
+      (l) => !presentSet.has(l)
+    );
+    return { ...row, languagesPresent, languagesAbsent };
+  });
   const brief: IntelligenceBrief = {
     generatedAt: new Date().toISOString(),
     cached: false,
@@ -1055,10 +1093,10 @@ Strict analytical standards:
     bureausTotal: snapshot.bureaus.length,
     dispatchesAnalyzed: snapshot.dispatches.length,
     executiveThesis: parsed.executiveThesis,
-    omissions: parsed.omissions ?? [],
+    omissions,
     adjacentAnomalies: parsed.adjacentAnomalies ?? [],
     forwardAngles: parsed.forwardAngles ?? [],
-    signalMatrix: parsed.signalMatrix ?? [],
+    signalMatrix,
     precedentAnalogs: parsed.precedentAnalogs ?? [],
     novelPhenomena: parsed.novelPhenomena ?? [],
     groundedSources,

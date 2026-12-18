@@ -90,7 +90,7 @@ export function BriefView({
             Live World Signal Ready — Click Run Anomaly Scan for AI Synthesis
           </h1>
           <p className="text-sm text-slate-300 leading-relaxed max-w-3xl">
-            All {activeBureauStats.total || 37} multilingual, corporate &amp; sector wires
+            All {activeBureauStats.total || 56} multilingual, corporate &amp; sector wires
             (SEC 8-K Filings, Central Banks, Markets, Supply Chain, Energy, Maritime,
             Cyber) and live negative-space, EW jamming, chokepoint sea-state, CISA cyber,
             &amp; macro capital-flow sensors are streaming at zero LLM quota cost.

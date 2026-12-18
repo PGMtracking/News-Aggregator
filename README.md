@@ -6,9 +6,9 @@ Horus Lens collects live multilingual wires and physical/digital "wake" telemetr
 
 ## What it does
 
-- **Multilingual wires**: ~35 RSS/Atom feeds across EN, FR, DE, ES, AR, RU, ZH, JA, plus maritime, energy, central bank, cyber, supply-chain, and SEC 8-K wires.
+- **Multilingual wires**: 56 RSS/Atom/JSON feeds across 17 languages (EN, FR, DE, ES, AR, RU, ZH, JA, KO, TR, HI, ID, PT, IT, UK, FA, HE), plus maritime, energy, central bank, cyber, supply-chain, health, agriculture, sanctions, hazard, and SEC 8-K wires.
 - **English normalization**: non-English titles and summaries are translated to English automatically. The original text is kept and shown below the translation.
-- **Wake telemetry**: military ADS-B airspace tracks, GPS jamming, IODA/RIPEstat internet blackouts, USGS/EONET geophysics, Wikimedia view spikes, Open-Meteo sea state, CISA KEV, Yahoo macro prices, NY Fed SOFR/RRP, SEC filings.
+- **Wake telemetry**: military ADS-B airspace tracks, GNSS accuracy degradation, IODA/RIPEstat internet blackouts, USGS/EONET/SIGMET/FAA airport/NOAA space-weather events, 17-language Wikimedia views, Open-Meteo sea state, CISA KEV, Yahoo macro prices, FRED credit series, NY Fed SOFR/RRP, SEC filings, GDACS hazards, and global unrest headlines.
 - **Background tracker**: polls every 4 minutes, detects blip-offs, holding orbits, bureau silence spikes, convergent anomalies, and macro escalation chains. State is saved to `data/horus-state.json`.
 - **Historical corpus**: indexes Wikipedia current events for precedent matching and novelty alerts.
 - **LLM brief**: structured JSON brief with omissions, adjacent anomalies, forward angles, cross-lingual signal matrix, precedent analogs, and coined novel phenomena.
@@ -74,4 +74,4 @@ See `.env.example` for all variables. Important ones:
 
 ## Data sources
 
-All data is live and real: public RSS/Atom feeds, adsb.lol, IODA, RIPEstat, USGS, NASA EONET, Wikimedia, Open-Meteo, CISA KEV, SEC EDGAR, NY Fed, US Treasury, ECB, Yahoo Finance, Google News RSS, Wikipedia, and MyMemory.
+All data is live and real: public RSS/Atom feeds, Federal Register API, adsb.lol, IODA, RIPEstat, USGS, NASA EONET, FAA, NOAA SWPC, GDACS, Wikimedia, Open-Meteo, CISA KEV, SEC EDGAR, NY Fed, US Treasury, ECB, FRED, Yahoo Finance, Google News RSS (used as the unrest fallback when GDELT is rate-limited), Wikipedia, and MyMemory.

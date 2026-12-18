@@ -85,8 +85,11 @@ export function buildLiveReadings(signals: NegativeSpaceSnapshot): Map<string, L
   }
 
   // Derived telemetry readings mapped from the wake snapshot.
+  // Small ASNs with tiny baselines often show 100% IODA drops as measurement noise.
   const darkAsns = signals.internetBlackouts.filter(
-    (b) => b.dropPercent >= 90 || b.ripeVerified?.visibilityStatus === "Zero / Dark"
+    (b) =>
+      b.ripeVerified?.visibilityStatus === "Zero / Dark" ||
+      (b.dropPercent >= 90 && (b.baselineValue ?? 0) >= 10)
   ).length;
   readings.set("IODA-DARK", {
     value: darkAsns,
@@ -105,7 +108,7 @@ export function buildLiveReadings(signals: NegativeSpaceSnapshot): Map<string, L
 
   readings.set("GNSS-NACP0", {
     value: signals.gpsJammingWakes?.length ?? 0,
-    label: "Active GNSS/GPS jamming wakes (NACp degraded)",
+    label: "GNSS accuracy-degraded airborne tracks (NACp 1-5 or GPS lock loss)",
     unit: "tracks",
   });
 

@@ -233,9 +233,11 @@ test("checkWatchIndicator compares live macro values against thresholds", () => 
   const signals = {
     macroIndicators: macro,
     internetBlackouts: [
-      { dropPercent: 100, ripeVerified: { visibilityStatus: "Zero / Dark" } },
-      { dropPercent: 95 },
-      { dropPercent: 20 },
+      { dropPercent: 100, baselineValue: 20, ripeVerified: { visibilityStatus: "Zero / Dark" } },
+      { dropPercent: 95, baselineValue: 50 },
+      { dropPercent: 20, baselineValue: 50 },
+      // Small-ASN noise: huge drop but tiny baseline, not verified.
+      { dropPercent: 100, baselineValue: 2 },
     ],
     airspaceSummary: { totalLaddMasked: 60, totalMilitary: 40 },
     gpsJammingWakes: [{}, {}, {}],

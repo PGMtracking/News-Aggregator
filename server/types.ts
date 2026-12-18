@@ -126,7 +126,7 @@ export interface InternetBlackoutWake {
   ripeVerified?: {
     announcedPrefixesV4: number;
     risPeersSeeing: number;
-    visibilityStatus: "Zero / Dark" | "Degraded" | "Visible";
+    visibilityStatus: "Zero / Dark" | "Degraded" | "Visible" | "Unverified";
   };
 }
 

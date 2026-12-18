@@ -48,6 +48,15 @@ const VALID_LANGS = new Set<LanguageCode>([
   "RU",
   "ZH",
   "JA",
+  "KO",
+  "TR",
+  "HI",
+  "ID",
+  "PT",
+  "IT",
+  "UK",
+  "FA",
+  "HE",
 ]);
 
 function buildMarkdownDossier(params: {
@@ -192,7 +201,7 @@ function buildMarkdownDossier(params: {
   if ((signals.gpsJammingWakes && signals.gpsJammingWakes.length > 0) || (signals.maritimeChokepoints && signals.maritimeChokepoints.length > 0) || signals.cyberExploitPulse) {
     lines.push("## 6B. Electronic Warfare, Chokepoint Sea-State & Cyber Exploits");
     if (signals.gpsJammingWakes && signals.gpsJammingWakes.length > 0) {
-      lines.push(`### ADS-B GNSS / GPS EW Interference (${signals.gpsJammingWakes.length} active)`);
+      lines.push(`### GNSS-Accuracy-Degraded Airborne Tracks (NACp 1–5 or GPS lock loss, ${signals.gpsJammingWakes.length} active)`);
       for (const j of signals.gpsJammingWakes.slice(0, 10)) {
         lines.push(
           `- **${j.callsign}** (${j.aircraftType}) in ${j.theater} at (${j.lat.toFixed(2)}, ${j.lon.toFixed(2)}) · NACp=${j.nacP ?? "?"} NIC=${j.nic ?? "?"} [${j.severity}]`
@@ -220,7 +229,7 @@ function buildMarkdownDossier(params: {
   }
 
   if (signals.zeroAiSignalMatrix && signals.zeroAiSignalMatrix.length > 0) {
-    lines.push("## 6C. Zero-AI 8-Bureau Cross-Lingual Asymmetry Matrix");
+    lines.push("## 6C. Zero-AI 17-Bureau Cross-Lingual Asymmetry Matrix");
     for (const row of signals.zeroAiSignalMatrix) {
       lines.push(
         `- **[${row.asymmetryLevel}] ${row.narrative}** | Active: ${row.languagesPresent.join(",")} | Silent: ${

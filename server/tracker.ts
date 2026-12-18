@@ -440,20 +440,20 @@ function detectConvergentAnomalies(
   }
 
   const ewJamming = signals.gpsJammingWakes ?? [];
-  if (ewJamming.length >= 1) {
+  if (ewJamming.length >= 2) {
     const theaters = Array.from(new Set(ewJamming.map((j) => j.theater)));
     results.push({
       id: "conv-gnss-ew-jamming",
-      title: `GNSS / GPS Electronic Warfare Interference (${ewJamming.length} Airborne Tracks Degraded)`,
+      title: `GNSS Accuracy Degradation (${ewJamming.length} Airborne Tracks, NACp 1–5)`,
       corridor: theaters[0] || "Cross-Theater Airspace",
-      domains: ["ADS-B NACp <= 5 / GPS Lost", "Theater Telemetry"],
+      domains: ["ADS-B NACp 1–5 / GPS Lock Loss", "Theater Telemetry"],
       evidence: ewJamming
         .slice(0, 4)
         .map(
           (j) =>
             `${j.callsign} (${j.aircraftType}) in ${j.theater} at (${j.lat.toFixed(2)}, ${j.lon.toFixed(2)}) · NACp=${j.nacP ?? "?"} NIC=${j.nic ?? "?"}`
         ),
-      severity: ewJamming.length >= 2 || ewJamming.some((j) => j.severity === "High") ? "High" : "Moderate",
+      severity: ewJamming.length >= 3 || ewJamming.some((j) => j.severity === "High") ? "High" : "Moderate",
       detectedAt: nowIso,
     });
   }
@@ -951,7 +951,7 @@ function sweepLedgerWithData(
       text: `${m.symbol} ${m.label} ${m.category} ${m.detail}`.toLowerCase(),
     })),
     ...(signals.gpsJammingWakes ?? []).map((j) => ({
-      label: `[EW Jamming] ${j.callsign} (${j.theater}) NACp=${j.nacP ?? "?"}`,
+      label: `[GNSS degraded] ${j.callsign} (${j.theater}) NACp=${j.nacP ?? "?"}`,
       text: `gnss gps jamming electronic warfare ${j.theater} ${j.callsign} ${j.aircraftType}`.toLowerCase(),
     })),
     ...(signals.maritimeChokepoints ?? []).map((mc) => ({
